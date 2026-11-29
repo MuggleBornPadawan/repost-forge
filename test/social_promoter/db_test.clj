@@ -56,6 +56,31 @@
             (is (= "AI Breakthrough Announced (Updated)" (:title fetched)))
             (is (= "Updated post..." (get-in fetched [:content :linkedin :comment_driver]))))))
 
+      (testing "Verified handles directory saving and retrieval"
+        (is (true? (db/save-verified-handle! temp-db
+                                             {:entity-type "journalist"
+                                              :name "Trisha Mukherjee"
+                                              :publication "The Indian Express"
+                                              :twitter-handle "@Trisha_Mukherjee"
+                                              :linkedin-tag "Trisha Mukherjee"
+                                              :verified-by "ai"})))
+        (let [h (db/get-verified-handle temp-db "journalist" "Trisha Mukherjee" "The Indian Express")]
+          (is (some? h))
+          (is (= "@Trisha_Mukherjee" (:twitter_handle h)))
+          (is (= "Trisha Mukherjee" (:linkedin_tag h)))
+          (is (= "ai" (:verified_by h))))
+        ;; Updating with user_confirmed
+        (is (true? (db/save-verified-handle! temp-db
+                                             {:entity-type "journalist"
+                                              :name "Trisha Mukherjee"
+                                              :publication "The Indian Express"
+                                              :twitter-handle "@Trisha_M"
+                                              :linkedin-tag "Trisha Mukherjee"
+                                              :verified-by "user_confirmed"})))
+        (let [h (db/get-verified-handle temp-db "journalist" "Trisha Mukherjee")]
+          (is (= "@Trisha_M" (:twitter_handle h)))
+          (is (= "user_confirmed" (:verified_by h)))))
+
       (testing "Delete promotion"
         (let [items (db/list-promotions temp-db)
               id (:id (first items))]

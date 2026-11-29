@@ -2,6 +2,21 @@
   (:require [clojure.string :as str]
             [hiccup.core :as h]))
 
+(defn verification-badge
+  [verified-by]
+  (case verified-by
+    "metadata" [:span.badge.badge-success {:title "Extracted directly from official publisher tags"} "✓ Official"]
+    "saved"    [:span.badge.badge-purple {:title "Recalled from your saved directory"} "★ Saved in DB"]
+    "ai"       [:span.badge.badge-blue {:title "Discovered by Gemini AI lookup"} "✦ AI Verified"]
+    "inferred" [:span.badge.badge-amber {:title "Heuristic fallback, please verify"} "⚠ Inferred"]
+    [:span.badge "—"]))
+
+(defn test-link
+  [url label]
+  (when (seq url)
+    [:a.check-link {:href url :target "_blank" :rel "noopener noreferrer" :title (str "Verify on " label)}
+     (str "↗ " label)]))
+
 (defn copy-button
   [target-id label]
   [:button.btn-copy
@@ -59,8 +74,8 @@
      [:div.empty-state "No promotions saved yet. Fetch an article and generate to create one!"])])
 
 (defn article-form-component
-  [{:keys [url canonical-url title source-name source-handle source-linkedin
-           author-name author-handle author-linkedin text error]}]
+  [{:keys [url canonical-url title source-name source-handle source-linkedin source-verified-by
+           author-name author-handle author-linkedin author-verified-by text error]}]
   [:div#article-form-wrapper
    (when error
      [:div.alert.alert-error
@@ -80,24 +95,36 @@
 
    [:div.grid-3
     [:div.form-group
-     [:label {:for "input-source-name"} "News Publication"]
+     [:div.label-row
+      [:label {:for "input-source-name"} "News Publication"]
+      (verification-badge source-verified-by)]
      [:input#input-source-name.form-input {:type "text" :name "source-name" :value (or source-name "") :placeholder "e.g. The Indian Express"}]]
     [:div.form-group
-     [:label {:for "input-source-handle"} "Publication Twitter Handle"]
+     [:div.label-row
+      [:label {:for "input-source-handle"} "Publication Twitter Handle"]
+      (test-link (when (seq source-handle) (str "https://x.com/" (str/replace source-handle #"^@" ""))) "X")]
      [:input#input-source-handle.form-input {:type "text" :name "source-handle" :value (or source-handle "") :placeholder "e.g. @IndianExpress"}]]
     [:div.form-group
-     [:label {:for "input-source-linkedin"} "Publication LinkedIn Tag"]
+     [:div.label-row
+      [:label {:for "input-source-linkedin"} "Publication LinkedIn Tag"]
+      (test-link (when (seq source-name) (str "https://www.linkedin.com/search/results/all/?keywords=" (java.net.URLEncoder/encode (or source-linkedin source-name) "UTF-8"))) "LinkedIn")]
      [:input#input-source-linkedin.form-input {:type "text" :name "source-linkedin" :value (or source-linkedin "") :placeholder "e.g. Indian Express"}]]]
 
    [:div.grid-3
     [:div.form-group
-     [:label {:for "input-author-name"} "Journalist / Author"]
+     [:div.label-row
+      [:label {:for "input-author-name"} "Journalist / Author"]
+      (verification-badge author-verified-by)]
      [:input#input-author-name.form-input {:type "text" :name "author-name" :value (or author-name "") :placeholder "e.g. Trisha Mukherjee"}]]
     [:div.form-group
-     [:label {:for "input-author-handle"} "Journalist Twitter Handle"]
-     [:input#input-author-handle.form-input {:type "text" :name "author-handle" :value (or author-handle "") :placeholder "e.g. @trishamukherjee"}]]
+     [:div.label-row
+      [:label {:for "input-author-handle"} "Journalist Twitter Handle"]
+      (test-link (when (seq author-handle) (str "https://x.com/" (str/replace author-handle #"^@" ""))) "X")]
+     [:input#input-author-handle.form-input {:type "text" :name "author-handle" :value (or author-handle "") :placeholder "e.g. @Trisha_Mukherjee"}]]
     [:div.form-group
-     [:label {:for "input-author-linkedin"} "Journalist LinkedIn Tag"]
+     [:div.label-row
+      [:label {:for "input-author-linkedin"} "Journalist LinkedIn Tag"]
+      (test-link (when (seq author-name) (str "https://www.linkedin.com/search/results/all/?keywords=" (java.net.URLEncoder/encode (or author-linkedin author-name) "UTF-8"))) "LinkedIn")]
      [:input#input-author-linkedin.form-input {:type "text" :name "author-linkedin" :value (or author-linkedin "") :placeholder "e.g. Trisha Mukherjee"}]]]
 
    [:div.form-group
@@ -290,6 +317,7 @@
           [:p.section-sub "Enter an article URL to auto-extract publication, author handles, and content:"]]
          [:form.fetch-form
           {:hx-post "/fetch-article"
+           :hx-include "#api-key-input"
            :hx-target "#article-form-container"
            :hx-indicator "#fetch-spinner"}
           [:div.input-with-button

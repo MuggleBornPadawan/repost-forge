@@ -12,7 +12,7 @@
 (def images-dir "data/images")
 
 ;; Ensure DB and image dir exist on load
-(db/init-db! default-db-path)
+(try (db/init-db! default-db-path) (catch Exception _ nil))
 (fs/create-dirs images-dir)
 
 (defn parse-query-string
@@ -47,12 +47,52 @@
 (defn not-found-response []
   (response 404 "<div class='alert alert-error'>Resource not found</div>"))
 
+(defn enhance-with-verified-handles
+  [api-key parsed]
+  (let [source-name (:source-name parsed)
+        author-name (:author-name parsed)
+        ;; 1. Publication handle check
+        db-pub (db/get-verified-handle default-db-path "publication" source-name)
+        pub-info (if db-pub
+                   {:source-handle (or (:twitter_handle db-pub) (:source-handle parsed))
+                    :source-linkedin (or (:linkedin_tag db-pub) (:source-linkedin parsed))
+                    :source-verified-by "saved"}
+                   {:source-handle (:source-handle parsed)
+                    :source-linkedin (:source-linkedin parsed)
+                    :source-verified-by (or (:source-verified-by parsed) "metadata")})
+        ;; 2. Journalist handle check
+        db-author (db/get-verified-handle default-db-path "journalist" author-name source-name)
+        author-info (cond
+                      db-author
+                      {:author-handle (or (:twitter_handle db-author) (:author-handle parsed))
+                       :author-linkedin (or (:linkedin_tag db-author) (:author-linkedin parsed))
+                       :author-verified-by "saved"}
+
+                      (= (:author-verified-by parsed) "metadata")
+                      {:author-handle (:author-handle parsed)
+                       :author-linkedin (:author-linkedin parsed)
+                       :author-verified-by "metadata"}
+
+                      :else
+                      (if-let [ai-handles (gemini/lookup-social-handles! api-key {:author-name author-name :source-name source-name})]
+                        {:author-handle (or (:twitter ai-handles) (:author-handle parsed))
+                         :author-linkedin (or (:linkedin ai-handles) (:author-linkedin parsed))
+                         :author-verified-by (if (:twitter ai-handles) "ai" "inferred")}
+                        {:author-handle (:author-handle parsed)
+                         :author-linkedin (:author-linkedin parsed)
+                         :author-verified-by "inferred"}))]
+    (merge parsed pub-info author-info)))
+
 (defn handle-fetch-article
   [req]
   (let [params (get-params req)
         url (str/trim (or (:url params) ""))
+        api-key (not-empty (:api-key params))
         parsed (if (seq url)
-                 (scraper/fetch-and-parse url)
+                 (let [raw-parsed (scraper/fetch-and-parse url)]
+                   (if (:error raw-parsed)
+                     raw-parsed
+                     (enhance-with-verified-handles api-key raw-parsed)))
                  {:error "Please provide a valid article URL."})]
     (response (h/html (views/article-form-component parsed)))))
 
@@ -73,6 +113,23 @@
                       :text (str/trim (or (:text params) ""))}
         api-key (not-empty (:api-key params))]
     (try
+      ;; Save user-approved handles to persistent directory
+      (when (seq (:source-name article-data))
+        (db/save-verified-handle! default-db-path
+                                  {:entity-type "publication"
+                                   :name (:source-name article-data)
+                                   :twitter-handle (:source-handle article-data)
+                                   :linkedin-tag (:source-linkedin article-data)
+                                   :verified-by "user_confirmed"}))
+      (when (seq (:author-name article-data))
+        (db/save-verified-handle! default-db-path
+                                  {:entity-type "journalist"
+                                   :name (:author-name article-data)
+                                   :publication (:source-name article-data)
+                                   :twitter-handle (:author-handle article-data)
+                                   :linkedin-tag (:author-linkedin article-data)
+                                   :verified-by "user_confirmed"}))
+
       (let [content (gemini/generate-social-content! api-key article-data)
             prompt (:image_prompt content)
             img-path (gemini/generate-image! api-key prompt images-dir)

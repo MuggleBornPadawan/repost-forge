@@ -52,6 +52,19 @@ CREATE TABLE IF NOT EXISTS promotions (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_promotions_created_at ON promotions(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS verified_handles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  entity_type TEXT NOT NULL,
+  name TEXT NOT NULL,
+  publication TEXT,
+  twitter_handle TEXT,
+  linkedin_tag TEXT,
+  verified_by TEXT,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(entity_type, name, publication)
+);
+CREATE INDEX IF NOT EXISTS idx_handles_name ON verified_handles(entity_type, name);
 "]
     (exec-raw! db-path schema)
     ;; Migrations for existing tables
@@ -60,6 +73,52 @@ CREATE INDEX IF NOT EXISTS idx_promotions_created_at ON promotions(created_at DE
     (safe-alter-table! db-path "ALTER TABLE promotions ADD COLUMN author_linkedin TEXT;")
     (safe-alter-table! db-path "CREATE UNIQUE INDEX IF NOT EXISTS idx_promotions_canonical_url ON promotions(canonical_url) WHERE canonical_url IS NOT NULL AND canonical_url != '';")
     true))
+
+(defn get-verified-handle
+  "Finds a verified handle in the database for an entity."
+  ([db-path entity-type name] (get-verified-handle db-path entity-type name nil))
+  ([db-path entity-type name publication]
+   (when (and name (seq (str/trim name)))
+     (let [clean-name (str/lower-case (str/trim name))
+           sql (if (and publication (seq (str/trim publication)))
+                 (str "SELECT * FROM verified_handles
+                       WHERE entity_type = " (sql-escape entity-type) "
+                         AND lower(name) = " (sql-escape clean-name) "
+                         AND lower(publication) = " (sql-escape (str/lower-case (str/trim publication))) "
+                       LIMIT 1;")
+                 (str "SELECT * FROM verified_handles
+                       WHERE entity_type = " (sql-escape entity-type) "
+                         AND lower(name) = " (sql-escape clean-name) "
+                       ORDER BY id DESC LIMIT 1;"))
+           res (exec-raw! db-path sql)]
+       (first res)))))
+
+(defn save-verified-handle!
+  "Saves or updates a verified handle in the database."
+  [db-path {:keys [entity-type name publication twitter-handle linkedin-tag verified-by]}]
+  (when (and name (seq (str/trim name)))
+    (let [clean-name (str/trim name)
+          clean-pub (when (seq (str/trim (or publication ""))) (str/trim publication))
+          sql (str "
+INSERT INTO verified_handles (
+  entity_type, name, publication, twitter_handle, linkedin_tag, verified_by, updated_at
+) VALUES (
+  " (sql-escape entity-type) ",
+  " (sql-escape clean-name) ",
+  " (sql-escape clean-pub) ",
+  " (sql-escape twitter-handle) ",
+  " (sql-escape linkedin-tag) ",
+  " (sql-escape (or verified-by "user_confirmed")) ",
+  CURRENT_TIMESTAMP
+)
+ON CONFLICT(entity_type, name, publication) DO UPDATE SET
+  twitter_handle = excluded.twitter_handle,
+  linkedin_tag = excluded.linkedin_tag,
+  verified_by = excluded.verified_by,
+  updated_at = CURRENT_TIMESTAMP;
+")]
+      (exec-raw! db-path sql)
+      true)))
 
 (defn parse-promotion-record
   [rec]

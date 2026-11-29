@@ -199,8 +199,10 @@
 
     {:source-handle source-twitter
      :source-linkedin source-linkedin
+     :source-verified-by (if (or ld-site-tw meta-site-tw ld-site-li) "metadata" "inferred")
      :author-handle author-twitter
-     :author-linkedin author-linkedin}))
+     :author-linkedin author-linkedin
+     :author-verified-by (if (or ld-author-tw clean-author-meta ld-author-li) "metadata" "inferred")}))
 
 (defn extract-article-text
   [html]
@@ -226,7 +228,8 @@
         title (extract-title html raw-url)
         source-name (derive-source-name html raw-url)
         author-name (extract-author html)
-        {:keys [source-handle source-linkedin author-handle author-linkedin]}
+        {:keys [source-handle source-linkedin source-verified-by
+                author-handle author-linkedin author-verified-by]}
         (extract-handles html source-name author-name)
         body-text (extract-article-text html)]
     {:url (or raw-url canonical-url)
@@ -235,9 +238,11 @@
      :source-name source-name
      :source-handle source-handle
      :source-linkedin source-linkedin
+     :source-verified-by source-verified-by
      :author-name author-name
      :author-handle author-handle
      :author-linkedin author-linkedin
+     :author-verified-by author-verified-by
      :text body-text
      :excerpt (subs body-text 0 (min 200 (count body-text)))}))
 

@@ -127,6 +127,39 @@
         (let [parsed (json/parse-string raw-text true)]
           (sanitize-content-lengths parsed))))))
 
+(defn lookup-social-handles!
+  "Uses Gemini to discover verified social handles for an author and publication when not present in metadata."
+  [api-key {:keys [author-name source-name]}]
+  (let [key (get-api-key api-key)]
+    (if (and key (seq (str/trim (or author-name ""))))
+      (try
+        (let [prompt (str "Identify the official Twitter/X handle and LinkedIn profile name for journalist '" author-name
+                          "' who writes for '" source-name "'. "
+                          "Respond in JSON ONLY: {\"twitter\": \"@handle or null\", \"linkedin\": \"name or null\", \"confidence\": \"high|low|none\"}")
+              url (str "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" key)
+              payload {:contents [{:parts [{:text prompt}]}]
+                       :generationConfig {:response_mime_type "application/json"
+                                          :temperature 0.2}}
+              resp (http/post url {:headers {"Content-Type" "application/json"}
+                                   :body (json/generate-string payload)})]
+          (if (= 200 (:status resp))
+            (let [body (json/parse-string (:body resp) true)
+                  raw (get-in body [:candidates 0 :content :parts 0 :text])]
+              (when (seq raw)
+                (let [data (json/parse-string raw true)]
+                  {:twitter (when-let [tw (:twitter data)]
+                              (let [c (str/trim tw)]
+                                (when (and (seq c) (not= (str/lower-case c) "null"))
+                                  (if (str/starts-with? c "@") c (str "@" c)))))
+                   :linkedin (when-let [li (:linkedin data)]
+                               (let [c (str/trim li)]
+                                 (when (and (seq c) (not= (str/lower-case c) "null"))
+                                   c)))
+                   :confidence (:confidence data)})))
+            nil))
+        (catch Exception _ nil))
+      nil)))
+
 (defn generate-image!
   "Calls Imagen 3 via Google Generative AI REST API."
   [api-key prompt output-dir]
