@@ -1,0 +1,17 @@
+# SQLite local storage
+data/*.sqlite
+data/*.sqlite-*
+data/images/*
+!data/images/.gitkeep
+
+# Babashka / Clojure / LSP caches
+.cpcache/
+.clj-kondo/.cache/
+.lsp/
+.calva/
+
+# Temporary & OS files
+*.swp
+*.swo
+*~
+.DS_Store

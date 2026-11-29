@@ -1,0 +1,7 @@
+{:paths ["src" "test" "resources"]
+ :deps {}
+ :tasks
+ {:init (require '[social-promoter.core :as core])
+  :override-builtin true
+  server (apply core/-main *command-line-args*)
+  test-all (load-file "test/run_tests.clj")}}

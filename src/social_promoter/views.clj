@@ -1,0 +1,312 @@
+(ns social-promoter.views
+  (:require [clojure.string :as str]
+            [hiccup.core :as h]))
+
+(defn copy-button
+  [target-id label]
+  [:button.btn-copy
+   {:type "button"
+    :onclick (str "copyTextFrom('" target-id "', this)")}
+   [:span.icon "📋"]
+   [:span.btn-text (or label "Copy")]])
+
+(defn copy-card
+  [{:keys [id title badge content subtext button-label]}]
+  [:div.card.content-card
+   [:div.card-header
+    [:div.title-row
+     [:h4.card-title title]
+     (when badge [:span.badge badge])]
+    (when subtext [:p.card-subtext subtext])]
+   [:div.card-body
+    [:pre.text-box {:id id} content]]
+   [:div.card-footer
+    (copy-button id (or button-label "Copy to Clipboard"))]])
+
+(defn history-item-component
+  [{:keys [id title source_name author_name created_at]}]
+  [:div.history-item {:id (str "history-item-" id)}
+   [:div.history-info
+    {:hx-get (str "/promotions/" id)
+     :hx-target "#results-container"
+     :hx-indicator "#loading-spinner"
+     :style "cursor: pointer;"}
+    [:div.history-title (or title "Untitled Article")]
+    [:div.history-meta
+     [:span.meta-source (or source_name "Source")]
+     (when (seq author_name)
+       [:span.meta-author (str " • " author_name)])
+     [:span.meta-date (str " • " (subs (str created_at) 0 (min 10 (count (str created_at)))))]]]
+   [:button.btn-delete
+    {:hx-delete (str "/promotions/" id)
+     :hx-target (str "#history-item-" id)
+     :hx-swap "outerHTML"
+     :title "Delete item"}
+    "×"]])
+
+(defn history-list-component
+  [items]
+  [:div#history-list.history-list
+   (if (seq items)
+     (for [item items]
+       (history-item-component item))
+     [:div.empty-state "No promotions saved yet. Fetch an article and generate to create one!"])])
+
+(defn article-form-component
+  [{:keys [url title source-name source-handle author-name author-handle text error]}]
+  [:div#article-form-wrapper
+   (when error
+     [:div.alert.alert-error
+      [:strong "Note: "] error])
+
+   [:div.grid-2
+    [:div.form-group
+     [:label {:for "input-title"} "Article Title"]
+     [:input#input-title.form-input {:type "text" :name "title" :value (or title "") :placeholder "Title of the news piece"}]]
+    [:div.form-group
+     [:label {:for "input-url"} "Article URL (For First-Comment Link)"]
+     [:input#input-url.form-input {:type "url" :name "url" :value (or url "") :placeholder "https://..."}]]]
+
+   [:div.grid-4
+    [:div.form-group
+     [:label {:for "input-source-name"} "News Publication"]
+     [:input#input-source-name.form-input {:type "text" :name "source-name" :value (or source-name "") :placeholder "e.g. Ars Technica"}]]
+    [:div.form-group
+     [:label {:for "input-source-handle"} "Publication Handle"]
+     [:input#input-source-handle.form-input {:type "text" :name "source-handle" :value (or source-handle "") :placeholder "e.g. @arstechnica"}]]
+    [:div.form-group
+     [:label {:for "input-author-name"} "Journalist / Author"]
+     [:input#input-author-name.form-input {:type "text" :name "author-name" :value (or author-name "") :placeholder "e.g. Eric Berger"}]]
+    [:div.form-group
+     [:label {:for "input-author-handle"} "Journalist Handle"]
+     [:input#input-author-handle.form-input {:type "text" :name "author-handle" :value (or author-handle "") :placeholder "e.g. @SciGuySpace"}]]]
+
+   [:div.form-group
+    [:label {:for "input-text"} "Article Text / Excerpt"]
+    [:textarea#input-text.form-textarea
+     {:name "text" :rows "5" :placeholder "Key paragraphs or full text of the article..."}
+     (or text "")]]
+
+   [:div.action-bar
+    [:button.btn.btn-primary
+     {:type "submit"
+      :hx-post "/generate"
+      :hx-include "#article-form-wrapper input, #article-form-wrapper textarea, #api-key-input"
+      :hx-target "#results-container"
+      :hx-indicator "#loading-spinner"}
+     "⚡ Generate Multi-Platform Promotions & Visual"]]])
+
+(defn promotion-results-component
+  [rec]
+  (let [id (:id rec)
+        title (:title rec)
+        url (:url rec)
+        source-name (or (:source_name rec) (:source-name rec))
+        author-name (or (:author_name rec) (:author-name rec))
+        content (:content rec)
+        image-prompt (or (:image_prompt rec) (:image-prompt rec))
+        image-path (or (:image_path rec) (:image-path rec))
+        li (:linkedin content)
+        tw (:twitter content)
+        wa (:whatsapp_status content)
+        fc (:first_comment content)]
+    [:div.results-wrapper
+     [:div.results-header
+      [:div
+       [:h3.results-title (str "Generated Campaign: " (or title "News Repost"))]
+       [:p.results-subtitle "Tailored to algorithm triggers. Remember: never place links in the main post body!"]]
+      (when id
+        [:span.saved-badge (str "✓ Saved to SQLite #" id)])]
+
+     ;; Visual & Image Card
+     [:div.card.image-card
+      [:div.card-header
+       [:h4.card-title "🎨 Relevant Image & Visual"]
+       [:span.badge.badge-accent "Native Visual"]]
+      [:div.image-card-body
+       (if (and image-path (seq image-path))
+         [:div.image-preview-wrapper
+          [:img.generated-image {:src image-path :alt "Generated contextual visual"}]
+          [:div.image-actions
+           [:a.btn.btn-secondary {:href image-path :download (str "visual-" (or id "promo") ".jpg")}
+            "⬇ Download Image"]]]
+         [:div.image-fallback
+          [:div.quote-graphic
+           [:div.quote-brand (or source-name "News Feature")]
+           [:div.quote-headline (str "“" (or title "Industry Shift") "”")]
+           [:div.quote-byline (str "Reported by " (or author-name "Staff Reporter"))]]
+          [:p.fallback-note "No direct Imagen key generated; use the editorial quote card above or the AI prompt below:"]])
+       [:div.prompt-box
+        [:label "AI Image Prompt:"]
+        [:pre.prompt-text {:id "image-prompt-text"} (or image-prompt "Minimalist editorial graphic illustrating the core technical thesis.")]
+        [:div {:style "margin-top: 0.5rem;"}
+         (copy-button "image-prompt-text" "Copy Image Prompt")]]]]
+
+     ;; LinkedIn Section
+     [:div.platform-section
+      [:div.platform-header
+       [:div.platform-icon.linkedin-icon "in"]
+       [:div
+        [:h3 "LinkedIn Repost Options (Zero-Click Playbook)"]
+        [:p "Hook + Breakdown + Tags ('Via @Pub, reported by @Author') + Debate Trigger"]]]
+
+      [:div.grid-3
+       (copy-card {:id "li-comment"
+                   :title "1. Comment Driver"
+                   :badge "High Discussion"
+                   :subtext "Takes a clear defensible stance to pull peers into comments."
+                   :content (get li :comment_driver "Generating...")})
+       (copy-card {:id "li-save"
+                   :title "2. Save Driver"
+                   :badge "High Bookmarks"
+                   :subtext "Structured as a checklist/reference peers want to revisit."
+                   :content (get li :save_driver "Generating...")})
+       (copy-card {:id "li-repost"
+                   :title "3. Repost Driver"
+                   :badge "Viral Reach"
+                   :subtext "Ultra-concise insight peers can hit repost to share."
+                   :content (get li :repost_driver "Generating...")})]
+
+      ;; First comment
+      [:div.first-comment-container
+       (copy-card {:id "li-first-comment"
+                   :title "💬 LinkedIn First Comment (Source URL)"
+                   :badge "Required"
+                   :subtext "Post this in the 1st comment to break the outbound link penalty without penalizing reach."
+                   :content (or fc (str "Source article: " url "\nFull reporting by " author-name " on " source-name "."))
+                   :button-label "Copy 1st Comment"})]]
+
+     ;; Twitter & WhatsApp Grid
+     [:div.grid-2
+      [:div.platform-section
+       [:div.platform-header
+        [:div.platform-icon.twitter-icon "𝕏"]
+        [:div
+         [:h3 "Twitter (X) Promotions"]
+         [:p "Punchy hooks, tagged handles, debate prompt"]]]
+
+       (copy-card {:id "tw-single"
+                   :title "Single Post (<280 Chars)"
+                   :badge "Fast Tweet"
+                   :subtext "Concise hook + tags + debate trigger"
+                   :content (get tw :single "Generating...")})
+
+       (let [thread (get tw :thread [])]
+         [:div.card.content-card
+          [:div.card-header
+           [:div.title-row
+            [:h4.card-title "Mini-Thread (3 Tweets)"]
+            [:span.badge "Deep Dive"]]
+           [:p.card-subtext "Hook announcement -> Implications -> Debate closer"]]
+          [:div.card-body
+           (if (seq thread)
+             (for [[idx tweet] (map-indexed vector thread)]
+               [:div.thread-item {:style "margin-bottom: 0.75rem;"}
+                [:div.thread-num (str "Tweet " (inc idx) "/3:")]
+                [:pre.text-box {:id (str "tw-thread-" idx)} tweet]
+                [:div {:style "margin-top: 0.25rem;"}
+                 (copy-button (str "tw-thread-" idx) (str "Copy Tweet " (inc idx)))]])
+             [:pre.text-box "Generating thread..."])]])]
+
+      [:div.platform-section
+       [:div.platform-header
+        [:div.platform-icon.whatsapp-icon "💬"]
+        [:div
+         [:h3 "WhatsApp Status"]
+         [:p "Mobile-friendly, high-contrast concise summary"]]]
+
+       (copy-card {:id "wa-status"
+                   :title "WhatsApp Status Update"
+                   :badge "Mobile Clean"
+                   :subtext "Clean bullets, key takeaway, source credit (<600 chars)"
+                   :content (or wa "Generating...")})]]]))
+
+(defn page-layout
+  [{:keys [api-key-configured? history-items initial-form initial-results]}]
+  (h/html
+   [:html {:lang "en"}
+    [:head
+     [:meta {:charset "UTF-8"}]
+     [:meta {:name "viewport" :content "width=device-width, initial-scale=1.0"}]
+     [:title "News Repost Promoter | LinkedIn, Twitter & WhatsApp"]
+     [:script {:src "https://unpkg.com/htmx.org@1.9.12"}]
+     [:link {:rel "stylesheet" :href "/css/app.css"}]]
+    [:body
+     [:div.app-shell
+      ;; Top Navbar
+      [:header.navbar
+       [:div.navbar-brand
+        [:span.logo-icon "🚀"]
+        [:div
+         [:h1.app-title "Social News Promoter"]
+         [:p.app-tagline "High-Discovery News Reposts for LinkedIn, Twitter (X) & WhatsApp Status"]]]
+       [:div.navbar-tools
+        [:div.api-key-badge
+         (if api-key-configured?
+           [:span.status-pill.status-green "● Gemini API Key: Active (pass/env)"]
+           [:span.status-pill.status-amber "○ Gemini API Key: Not Detected (pass GEMINI_API_KEY)"])]
+        [:div.key-override-box
+         [:input#api-key-input.input-sm
+          {:type "password"
+           :name "api-key"
+           :placeholder "Optional override API key..."}]
+         [:button.btn.btn-sm
+          {:onclick "document.getElementById('api-key-input').type = document.getElementById('api-key-input').type === 'password' ? 'text' : 'password'"}
+          "👁"]]]]
+
+      ;; Main App Layout
+      [:div.main-container
+       ;; Left Column / Main Workspace
+       [:main.workspace
+        ;; URL Fetcher Card
+        [:div.card.fetcher-card
+         [:div.card-header
+          [:h2.section-heading "1. Input News Article"]
+          [:p.section-sub "Enter an article URL to auto-extract publication, author handles, and content:"]]
+         [:form.fetch-form
+          {:hx-post "/fetch-article"
+           :hx-target "#article-form-container"
+           :hx-indicator "#fetch-spinner"}
+          [:div.input-with-button
+           [:input.form-input
+            {:type "url"
+             :name "url"
+             :placeholder "https://arstechnica.com/science/2024/... or any news URL"
+             :required true}]
+           [:button.btn.btn-fetch {:type "submit"}
+            "Fetch Article ➔"]]
+          [:div#fetch-spinner.htmx-indicator "Extracting article metadata & handles..."]]
+
+        ;; Form Container
+        [:div#article-form-container
+         (article-form-component (or initial-form {}))]
+
+        ;; Loading indicator for generation
+        [:div#loading-spinner.htmx-indicator.loading-banner
+         [:div.spinner]
+         [:div
+          [:strong "Generating Multi-Platform Variations & Visual..."]
+          [:p "Applying LinkedIn News-to-Thesis template, algorithmic triggers, and handle tagging..."]]]
+
+        ;; Results Container
+        [:div#results-container
+         (if initial-results
+           (promotion-results-component initial-results)
+           [:div.placeholder-state
+            [:div.placeholder-icon "📰"]
+            [:h3 "No Promotions Generated Yet"]
+            [:p "Enter an article URL above, review the extracted journalist/publication handles, and click Generate."]])]]
+
+       ;; Right Column / History Drawer
+       [:aside.history-sidebar
+        [:div.history-header
+         [:h3 "Saved Promotions"]
+         [:span.history-count (str (count history-items) " items")]]
+        [:div#history-list-wrapper
+         (history-list-component history-items)]]]
+
+      ;; Toast notification
+      [:div#toast.toast "Copied to clipboard!"]]
+
+     ;; Client-side scripts
+     [:script {:src "/js/app.js"}]]]]))
