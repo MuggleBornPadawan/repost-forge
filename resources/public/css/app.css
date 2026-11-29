@@ -311,6 +311,12 @@ body {
 }
 
 /* Badges */
+.badge-group {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
 .badge {
   font-size: 0.7rem;
   padding: 0.15rem 0.4rem;
@@ -318,6 +324,25 @@ body {
   background: var(--border);
   color: var(--text-muted);
   font-weight: 600;
+}
+
+.badge-success {
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
+.badge-danger {
+  background: rgba(239, 68, 68, 0.2);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+}
+
+.meta-info {
+  display: block;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  margin-top: 0.25rem;
 }
 
 .badge-accent {

@@ -26,7 +26,7 @@
        "2. NEWS-TO-THESIS TEMPLATE:\n"
        "   - Hook (Lines 1-2): State news in one short sentence, followed immediately by sharp non-obvious takeaway.\n"
        "   - Breakdown (3-4 bullets): Second-order effects, technical trade-offs, or architectural implications.\n"
-       "   - Tag/Credit line: Must include 'Via @Publication, reported by @Author' right above the debate trigger.\n"
+       "   - Tag/Credit line: Must include 'Via @[Publication], reported by @[Author]' right above the debate trigger.\n"
        "   - Debate Trigger (Final line): Specific, slightly contrarian claim or binary trade-off question to pull peers into comments.\n"
        "3. THREE HIGH-INTENT ALGORITHMIC TRIGGERS:\n"
        "   - Comment-driver: Clear defensible stance; reasoned disagreement sparks threads.\n"
@@ -36,44 +36,77 @@
        "   - Dedicated text containing the source article URL to drop in the first comment."))
 
 (defn build-generation-prompt
-  [{:keys [url title source-name source-handle author-name author-handle text]}]
-  (let [source-tag (or (not-empty source-handle) (not-empty source-name) "the source publication")
-        author-tag (or (not-empty author-handle) (not-empty author-name) "the journalist")
+  [{:keys [url title source-name source-handle source-linkedin
+           author-name author-handle author-linkedin text]}]
+  (let [source-tw (or (not-empty source-handle) (not-empty source-name) "@source")
+        source-li (or (not-empty source-linkedin) (not-empty source-name) "Source Publication")
+        author-tw (or (not-empty author-handle) (not-empty author-name) "@author")
+        author-li (or (not-empty author-linkedin) (not-empty author-name) "Journalist")
         clean-text (subs (or text "") 0 (min 3500 (count (or text ""))))]
     (str
      "You are an elite B2B and tech social media ghostwriter.\n"
      "Your task is to analyze this news article and craft a complete promotional bundle for LinkedIn, Twitter (X), and WhatsApp Status.\n\n"
      "ARTICLE DETAILS:\n"
      "- Title: " title "\n"
-     "- Source Publication: " source-name " (Tag: " source-tag ")\n"
-     "- Author / Journalist: " author-name " (Tag: " author-tag ")\n"
+     "- Publication: " source-name "\n"
+     "  * Twitter Handle: " source-tw "\n"
+     "  * LinkedIn Tag: " source-li "\n"
+     "- Journalist / Author: " author-name "\n"
+     "  * Twitter Handle: " author-tw "\n"
+     "  * LinkedIn Tag: " author-li "\n"
      "- URL: " url "\n"
      "- Content Excerpt:\n" clean-text "\n\n"
      "STRICT GUIDELINES:\n"
      prompt-guidelines "\n\n"
+     "CRITICAL LENGTH CONSTRAINTS (MANDATORY):\n"
+     "1. TWITTER SINGLE TWEET: MUST BE LESS THAN 140 CHARACTERS TOTAL. Include hook, tags (" source-tw " " author-tw "), and question. Count every character!\n"
+     "2. TWITTER THREAD TWEETS: EACH TWEET IN THE THREAD MUST BE LESS THAN 140 CHARACTERS.\n"
+     "3. WHATSAPP STATUS: MUST BE LESS THAN 140 CHARACTERS TOTAL. Punchy headline + 1 micro takeaway + credit. Count every character!\n\n"
      "REQUIREMENTS FOR OUTPUT:\n"
      "Respond with ONLY valid JSON matching this schema:\n"
      "{\n"
      "  \"linkedin\": {\n"
-     "    \"comment_driver\": \"Full post text following the News-to-Thesis template. Must include credit line: 'Via " source-tag ", reported by " author-tag "' right above the closing debate trigger question. ZERO links in body.\",\n"
-     "    \"save_driver\": \"Full post formatted as a quick reference/framework checklist. Must include credit line: 'Via " source-tag ", reported by " author-tag "'. ZERO links in body.\",\n"
-     "    \"repost_driver\": \"Full concise post framed for peer reposting. Must include credit line: 'Via " source-tag ", reported by " author-tag "'. ZERO links in body.\"\n"
+     "    \"comment_driver\": \"Full post following News-to-Thesis template. Must include credit line: 'Via @" source-li ", reported by @" author-li "' right above the closing debate trigger question. ZERO links in body.\",\n"
+     "    \"save_driver\": \"Full post formatted as a quick reference/checklist. Must include credit line: 'Via @" source-li ", reported by @" author-li "'. ZERO links in body.\",\n"
+     "    \"repost_driver\": \"Full concise post framed for peer reposting. Must include credit line: 'Via @" source-li ", reported by @" author-li "'. ZERO links in body.\"\n"
      "  },\n"
-     "  \"first_comment\": \"Source article: " url "\\nFull reporting by " author-tag " on " source-tag ".\",\n"
+     "  \"first_comment\": \"Source article: " url "\\nFull reporting by " author-li " on " source-li ".\",\n"
      "  \"twitter\": {\n"
-     "    \"single\": \"Single punchy tweet (<280 chars) with hook, takeaway, 'via " source-tag " by " author-tag "', and debate trigger. No URL.\",\n"
+     "    \"single\": \"Single tweet under 140 chars: Hook + takeaway + 'via " source-tw " by " author-tw "' + prompt. NO URLs.\",\n"
      "    \"thread\": [\n"
-     "      \"Tweet 1: Hook and core announcement via " source-tag " by " author-tag "\",\n"
-     "      \"Tweet 2: 3 key second-order implications\",\n"
-     "      \"Tweet 3: Debate trigger question + 'Full link in reply'\"\n"
+     "      \"Tweet 1 under 140 chars via " source-tw " by " author-tw "\",\n"
+     "      \"Tweet 2 under 140 chars with key takeaway\",\n"
+     "      \"Tweet 3 under 140 chars with debate prompt + 'Link in reply'\"\n"
      "    ]\n"
      "  },\n"
-     "  \"whatsapp_status\": \"Clean, high-impact mobile status (<600 chars) with key headline, 3 bullet takeaways, and source credit.\",\n"
-     "  \"image_prompt\": \"Detailed, modern minimalist editorial graphic prompt capturing the conceptual core of this news (ideal for Imagen generation). Do not include text in the image prompt.\"\n"
+     "  \"whatsapp_status\": \"Status update strictly under 140 characters with punchline and credit.\",\n"
+     "  \"image_prompt\": \"Detailed editorial graphic prompt capturing the conceptual core of this news. Do not include text in image.\"\n"
      "}")))
 
+(defn enforce-max-len
+  "Guarantees that a string does not exceed max-len characters, trimming cleanly at word boundary if needed."
+  [text max-len]
+  (let [clean (str/trim (or text ""))]
+    (if (<= (count clean) max-len)
+      clean
+      (let [truncated (subs clean 0 (dec max-len))]
+        (if-let [idx (max (or (str/last-index-of truncated " ") -1)
+                          (or (str/last-index-of truncated "\n") -1))]
+          (if (pos? idx)
+            (str/trim (subs truncated 0 idx))
+            truncated)
+          truncated)))))
+
+(defn sanitize-content-lengths
+  "Enforces strict 140 character limit on Twitter and WhatsApp status outputs."
+  [content]
+  (-> content
+      (update-in [:twitter :single] #(enforce-max-len % 139))
+      (update-in [:twitter :thread] (fn [thread] (mapv #(enforce-max-len % 139) (or thread []))))
+      (update :whatsapp_status #(enforce-max-len % 139))))
+
 (defn generate-social-content!
-  "Calls Gemini API to generate the full promotion bundle."
+  "Calls Gemini API to generate the full promotion bundle, and enforces < 140 char constraints."
   [api-key article-data]
   (let [key (or (get-api-key api-key)
                 (throw (ex-info "Missing Gemini API Key. Provide it in UI, via pass GEMINI_API_KEY, or set GEMINI_API_KEY environment variable." {})))
@@ -91,7 +124,8 @@
           raw-text (get-in body [:candidates 0 :content :parts 0 :text])]
       (if (str/blank? raw-text)
         (throw (ex-info "Empty response from Gemini API" {:body body}))
-        (json/parse-string raw-text true)))))
+        (let [parsed (json/parse-string raw-text true)]
+          (sanitize-content-lengths parsed))))))
 
 (defn generate-image!
   "Calls Imagen 3 via Google Generative AI REST API."

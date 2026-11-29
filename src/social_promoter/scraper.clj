@@ -18,30 +18,34 @@
         (str/replace #"\s+" " ")
         str/trim)))
 
-(defn extract-ld-json
-  "Extracts structured NewsArticle metadata from application/ld+json blocks."
-  [html]
-  (let [scripts (map second (re-seq #"(?is)<script[^>]+type=[\"']application/ld\+json[\"'][^>]*>(.*?)</script>" (or html "")))]
-    (first
-     (for [s scripts
-           :let [data (try (json/parse-string s true) (catch Exception _ nil))]
-           :when (map? data)
-           :let [author (:author data)
-                 author-name (cond
-                               (string? author) author
-                               (map? author) (:name author)
-                               (sequential? author) (let [first-item (first author)]
-                                                      (if (map? first-item)
-                                                        (:name first-item)
-                                                        (str first-item))))
-                 publisher (:publisher data)
-                 pub-name (cond
-                            (string? publisher) publisher
-                            (map? publisher) (:name publisher))]
-           :when (or (seq author-name) (seq pub-name))]
-       {:author-name (when (seq author-name) (decode-html-entities author-name))
-        :publisher-name (when (seq pub-name) (decode-html-entities pub-name))
-        :headline (when-let [h (:headline data)] (decode-html-entities h))}))))
+(def tracking-params
+  #{"utm_source" "utm_medium" "utm_campaign" "utm_term" "utm_content"
+    "fbclid" "gclid" "ref" "source" "ref_src" "igshid" "mc_cid" "mc_eid"})
+
+(defn normalize-url
+  "Strips tracking query params, normalizes host, and strips trailing slash."
+  [raw-url]
+  (if (str/blank? raw-url)
+    ""
+    (try
+      (let [uri (java.net.URI. (str/trim raw-url))
+            scheme (str/lower-case (or (.getScheme uri) "https"))
+            host (str/lower-case (or (.getHost uri) ""))
+            path (let [p (or (.getPath uri) "")]
+                   (if (and (> (count p) 1) (str/ends-with? p "/"))
+                     (subs p 0 (dec (count p)))
+                     p))
+            raw-query (.getQuery uri)
+            clean-query (when (seq raw-query)
+                          (let [pairs (for [pair (str/split raw-query #"&")
+                                            :let [[k v] (str/split pair #"=" 2)]
+                                            :when (and (seq k) (not (contains? tracking-params (str/lower-case k))))]
+                                pair)]
+                            (when (seq pairs)
+                              (str/join "&" pairs))))]
+        (str scheme "://" host path (if (seq clean-query) (str "?" clean-query) "")))
+      (catch Exception _
+        (str/replace (str/trim raw-url) #"/+$" "")))))
 
 (defn extract-meta
   "Finds a meta tag by attribute key and value, extracting its content attribute."
@@ -52,6 +56,65 @@
                               (re-find #"(?is)value=[\"'](.*?)[\"']" tag))]
         (when-let [c (second content-match)]
           (decode-html-entities c))))))
+
+(defn extract-canonical-url
+  "Extracts canonical URL from HTML link rel=canonical or og:url, with fallback to normalized raw URL."
+  [html raw-url]
+  (let [canonical (or (when-let [m (re-find #"(?is)<link[^>]+rel=[\"']canonical[\"'][^>]+href=[\"']([^\"']+)[\"']" (or html ""))]
+                        (second m))
+                      (when-let [m (re-find #"(?is)<link[^>]+href=[\"']([^\"']+)[\"'][^>]+rel=[\"']canonical[\"']" (or html ""))]
+                        (second m))
+                      (extract-meta html "property" "og:url")
+                      raw-url)]
+    (normalize-url canonical)))
+
+(defn parse-social-link
+  "Extracts platform and handle from a profile URL."
+  [url]
+  (when (seq url)
+    (cond
+      (re-find #"(?i)twitter\.com/([^/?#]+)|x\.com/([^/?#]+)" url)
+      (let [[_ t1 t2] (re-find #"(?i)twitter\.com/([^/?#]+)|x\.com/([^/?#]+)" url)
+            h (or t1 t2)]
+        (when-not (#{"intent" "share" "home" "search" "hashtag"} (str/lower-case h))
+          {:platform :twitter :handle (if (str/starts-with? h "@") h (str "@" h))}))
+
+      (re-find #"(?i)linkedin\.com/(?:company|in)/([^/?#]+)" url)
+      (let [[_ l] (re-find #"(?i)linkedin\.com/(?:company|in)/([^/?#]+)" url)]
+        {:platform :linkedin :handle l})
+
+      :else nil)))
+
+(defn extract-ld-json
+  "Extracts structured NewsArticle metadata from application/ld+json blocks."
+  [html]
+  (let [scripts (map second (re-seq #"(?is)<script[^>]+type=[\"']application/ld\+json[\"'][^>]*>(.*?)</script>" (or html "")))]
+    (first
+     (for [s scripts
+           :let [data (try (json/parse-string s true) (catch Exception _ nil))]
+           :when (map? data)
+           :let [author (:author data)
+                 author-map (cond
+                              (map? author) author
+                              (and (sequential? author) (map? (first author))) (first author)
+                              :else nil)
+                 author-name (cond
+                               (string? author) author
+                               author-map (:name author-map)
+                               (and (sequential? author) (string? (first author))) (first author))
+                 author-same-as (when author-map (flatten [(:sameAs author-map)]))
+                 publisher (:publisher data)
+                 pub-map (when (map? publisher) publisher)
+                 pub-name (cond
+                            (string? publisher) publisher
+                            pub-map (:name pub-map))
+                 pub-same-as (when pub-map (flatten [(:sameAs pub-map)]))]
+           :when (or (seq author-name) (seq pub-name))]
+       {:author-name (when (seq author-name) (decode-html-entities author-name))
+        :author-same-as (filter some? author-same-as)
+        :publisher-name (when (seq pub-name) (decode-html-entities pub-name))
+        :publisher-same-as (filter some? pub-same-as)
+        :headline (when-let [h (:headline data)] (decode-html-entities h))}))))
 
 (defn extract-title
   [html url]
@@ -97,15 +160,47 @@
       "Staff Reporter"))
 
 (defn extract-handles
-  [html]
-  (let [site-handle (or (extract-meta html "name" "twitter:site")
-                        (extract-meta html "property" "twitter:site"))
-        author-handle (or (extract-meta html "name" "twitter:creator")
-                          (extract-meta html "property" "twitter:creator"))]
-    {:source-handle (when (seq site-handle)
-                      (if (str/starts-with? site-handle "@") site-handle (str "@" site-handle)))
-     :author-handle (when (seq author-handle)
-                      (if (str/starts-with? author-handle "@") author-handle (str "@" author-handle)))}))
+  "Extracts Twitter and LinkedIn handles for both publication and author."
+  [html source-name author-name]
+  (let [ld (extract-ld-json html)
+        pub-links (or (:publisher-same-as ld) [])
+        author-links (or (:author-same-as ld) [])
+        ;; Parse social URLs from sameAs
+        pub-socials (keep parse-social-link pub-links)
+        author-socials (keep parse-social-link author-links)
+
+        ;; Publication Twitter & LinkedIn
+        meta-site-tw (or (extract-meta html "name" "twitter:site")
+                         (extract-meta html "property" "twitter:site"))
+        ld-site-tw (:handle (first (filter #(= (:platform %) :twitter) pub-socials)))
+        source-twitter (or ld-site-tw
+                           (when (seq meta-site-tw)
+                             (if (str/starts-with? meta-site-tw "@") meta-site-tw (str "@" meta-site-tw)))
+                           (str "@" (str/replace (str/lower-case (or source-name "source")) #"[^a-z0-9_]" "")))
+
+        ld-site-li (:handle (first (filter #(= (:platform %) :linkedin) pub-socials)))
+        source-linkedin (or ld-site-li (or source-name "News Publication"))
+
+        ;; Author Twitter & LinkedIn
+        meta-author-tw (or (extract-meta html "name" "twitter:creator")
+                           (extract-meta html "property" "twitter:creator"))
+        ld-author-tw (:handle (first (filter #(= (:platform %) :twitter) author-socials)))
+        ;; If meta author twitter matches site twitter, treat as site fallback
+        clean-author-meta (when (and (seq meta-author-tw)
+                                     (not= (str/lower-case (str/replace meta-author-tw #"^@" ""))
+                                           (str/lower-case (str/replace source-twitter #"^@" ""))))
+                            (if (str/starts-with? meta-author-tw "@") meta-author-tw (str "@" meta-author-tw)))
+        author-twitter (or ld-author-tw
+                           clean-author-meta
+                           (str "@" (str/replace (str/lower-case (or author-name "author")) #"[^a-z0-9_]" "")))
+
+        ld-author-li (:handle (first (filter #(= (:platform %) :linkedin) author-socials)))
+        author-linkedin (or ld-author-li (or author-name "Staff Reporter"))]
+
+    {:source-handle source-twitter
+     :source-linkedin source-linkedin
+     :author-handle author-twitter
+     :author-linkedin author-linkedin}))
 
 (defn extract-article-text
   [html]
@@ -125,33 +220,41 @@
       (decode-html-entities (str/replace stripped #"<[^>]+>" " ")))))
 
 (defn parse-html
-  "Extracts all metadata and article text from an HTML string."
-  [html url]
-  (let [title (extract-title html url)
-        source-name (derive-source-name html url)
+  "Extracts all metadata, canonical URL, and article text from an HTML string."
+  [html raw-url]
+  (let [canonical-url (extract-canonical-url html raw-url)
+        title (extract-title html raw-url)
+        source-name (derive-source-name html raw-url)
         author-name (extract-author html)
-        {:keys [source-handle author-handle]} (extract-handles html)
+        {:keys [source-handle source-linkedin author-handle author-linkedin]}
+        (extract-handles html source-name author-name)
         body-text (extract-article-text html)]
-    {:url url
+    {:url (or raw-url canonical-url)
+     :canonical-url canonical-url
      :title title
      :source-name source-name
-     :source-handle (or source-handle (str "@" (str/replace (str/lower-case source-name) #"[^a-z0-9_]" "")))
+     :source-handle source-handle
+     :source-linkedin source-linkedin
      :author-name author-name
-     :author-handle (or author-handle (str "@" (str/replace (str/lower-case author-name) #"[^a-z0-9_]" "")))
+     :author-handle author-handle
+     :author-linkedin author-linkedin
      :text body-text
      :excerpt (subs body-text 0 (min 200 (count body-text)))}))
 
 (defn fetch-and-parse
   "Fetches the URL over HTTP and parses article metadata."
-  [url]
+  [raw-url]
   (try
-    (let [resp (http/get url {:headers {"User-Agent" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-                                        "Accept" "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
-                              :timeout 10000})]
+    (let [norm-url (normalize-url raw-url)
+          resp (http/get norm-url {:headers {"User-Agent" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                                             "Accept" "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
+                                   :timeout 10000})]
       (if (and (:status resp) (<= 200 (:status resp) 299))
-        (parse-html (:body resp) url)
+        (parse-html (:body resp) norm-url)
         {:error (str "HTTP " (:status resp) " error while fetching URL.")
-         :url url}))
+         :url raw-url
+         :canonical-url norm-url}))
     (catch Exception e
       {:error (str "Failed to fetch article: " (.getMessage e))
-       :url url})))
+       :url raw-url
+       :canonical-url (normalize-url raw-url)})))

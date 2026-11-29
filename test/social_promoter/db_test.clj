@@ -3,19 +3,22 @@
             [clojure.test :refer [deftest is testing]]
             [social-promoter.db :as db]))
 
-(deftest test-db-crud
+(deftest test-db-crud-and-deduplication
   (let [temp-db (str (fs/create-temp-file {:prefix "test-db-" :suffix ".sqlite"}))]
     (try
       (testing "Database initialization"
         (is (true? (db/init-db! temp-db))))
 
       (testing "Insert and retrieve promotion"
-        (let [record {:url "https://example.com/ai-breakthrough"
+        (let [record {:url "https://example.com/ai-breakthrough?utm_source=twitter"
+                      :canonical-url "https://example.com/ai-breakthrough"
                       :title "AI Breakthrough Announced"
                       :source-name "Tech Chronicle"
                       :source-handle "@techchronicle"
+                      :source-linkedin "tech-chronicle"
                       :author-name "Jane Doe"
                       :author-handle "@janedoe"
+                      :author-linkedin "jane-doe"
                       :article-excerpt "A massive new advancement in reasoning models..."
                       :content-json {:linkedin {:comment_driver "Check this out..."}
                                      :twitter {:single "Big AI news..."}
@@ -26,15 +29,32 @@
           (is (pos? id))
           (let [fetched (db/get-promotion temp-db id)]
             (is (= "AI Breakthrough Announced" (:title fetched)))
-            (is (= "Tech Chronicle" (:source_name fetched)))
-            (is (= "@techchronicle" (:source_handle fetched)))
-            (is (= "@janedoe" (:author_handle fetched)))
+            (is (= "https://example.com/ai-breakthrough" (:canonical_url fetched)))
+            (is (= "tech-chronicle" (:source_linkedin fetched)))
+            (is (= "jane-doe" (:author_linkedin fetched)))
             (is (= "Check this out..." (get-in fetched [:content :linkedin :comment_driver]))))))
 
-      (testing "List promotions"
-        (let [items (db/list-promotions temp-db 10)]
-          (is (= 1 (count items)))
-          (is (= "AI Breakthrough Announced" (:title (first items))))))
+      (testing "Deduplication: saving same canonical-url updates instead of creating duplicate"
+        (let [updated-record {:url "https://example.com/ai-breakthrough?utm_source=newsletter"
+                              :canonical-url "https://example.com/ai-breakthrough"
+                              :title "AI Breakthrough Announced (Updated)"
+                              :source-name "Tech Chronicle"
+                              :source-handle "@techchronicle"
+                              :source-linkedin "tech-chronicle"
+                              :author-name "Jane Doe"
+                              :author-handle "@janedoe"
+                              :author-linkedin "jane-doe"
+                              :article-excerpt "A massive new advancement in reasoning models..."
+                              :content-json {:linkedin {:comment_driver "Updated post..."}}
+                              :image-prompt "Updated prompt"
+                              :image-path "/images/gen1.png"}
+              returned-id (db/save-promotion! temp-db updated-record)
+              all-items (db/list-promotions temp-db)]
+          (is (= 1 (count all-items)))
+          (is (= 1 returned-id))
+          (let [fetched (db/get-promotion temp-db 1)]
+            (is (= "AI Breakthrough Announced (Updated)" (:title fetched)))
+            (is (= "Updated post..." (get-in fetched [:content :linkedin :comment_driver]))))))
 
       (testing "Delete promotion"
         (let [items (db/list-promotions temp-db)

@@ -11,17 +11,23 @@
    [:span.btn-text (or label "Copy")]])
 
 (defn copy-card
-  [{:keys [id title badge content subtext button-label]}]
-  [:div.card.content-card
-   [:div.card-header
-    [:div.title-row
-     [:h4.card-title title]
-     (when badge [:span.badge badge])]
-    (when subtext [:p.card-subtext subtext])]
-   [:div.card-body
-    [:pre.text-box {:id id} content]]
-   [:div.card-footer
-    (copy-button id (or button-label "Copy to Clipboard"))]])
+  [{:keys [id title badge content subtext button-label char-limit]}]
+  (let [c-count (count (or content ""))
+        limit-badge (when char-limit
+                      [:span.badge {:class (if (<= c-count char-limit) "badge-success" "badge-danger")}
+                       (str c-count " / " char-limit " chars")])]
+    [:div.card.content-card
+     [:div.card-header
+      [:div.title-row
+       [:h4.card-title title]
+       [:div.badge-group
+        (when badge [:span.badge badge])
+        limit-badge]]
+      (when subtext [:p.card-subtext subtext])]
+     [:div.card-body
+      [:pre.text-box {:id id} content]]
+     [:div.card-footer
+      (copy-button id (or button-label "Copy to Clipboard"))]]))
 
 (defn history-item-component
   [{:keys [id title source_name author_name created_at]}]
@@ -53,11 +59,14 @@
      [:div.empty-state "No promotions saved yet. Fetch an article and generate to create one!"])])
 
 (defn article-form-component
-  [{:keys [url title source-name source-handle author-name author-handle text error]}]
+  [{:keys [url canonical-url title source-name source-handle source-linkedin
+           author-name author-handle author-linkedin text error]}]
   [:div#article-form-wrapper
    (when error
      [:div.alert.alert-error
       [:strong "Note: "] error])
+
+   [:input {:type "hidden" :name "canonical-url" :value (or canonical-url url "")}]
 
    [:div.grid-2
     [:div.form-group
@@ -65,21 +74,31 @@
      [:input#input-title.form-input {:type "text" :name "title" :value (or title "") :placeholder "Title of the news piece"}]]
     [:div.form-group
      [:label {:for "input-url"} "Article URL (For First-Comment Link)"]
-     [:input#input-url.form-input {:type "url" :name "url" :value (or url "") :placeholder "https://..."}]]]
+     [:input#input-url.form-input {:type "url" :name "url" :value (or url "") :placeholder "https://..."}]
+     (when (and canonical-url (not= canonical-url url))
+       [:small.meta-info (str "Canonical: " canonical-url)])]]
 
-   [:div.grid-4
+   [:div.grid-3
     [:div.form-group
      [:label {:for "input-source-name"} "News Publication"]
-     [:input#input-source-name.form-input {:type "text" :name "source-name" :value (or source-name "") :placeholder "e.g. Ars Technica"}]]
+     [:input#input-source-name.form-input {:type "text" :name "source-name" :value (or source-name "") :placeholder "e.g. The Indian Express"}]]
     [:div.form-group
-     [:label {:for "input-source-handle"} "Publication Handle"]
-     [:input#input-source-handle.form-input {:type "text" :name "source-handle" :value (or source-handle "") :placeholder "e.g. @arstechnica"}]]
+     [:label {:for "input-source-handle"} "Publication Twitter Handle"]
+     [:input#input-source-handle.form-input {:type "text" :name "source-handle" :value (or source-handle "") :placeholder "e.g. @IndianExpress"}]]
+    [:div.form-group
+     [:label {:for "input-source-linkedin"} "Publication LinkedIn Tag"]
+     [:input#input-source-linkedin.form-input {:type "text" :name "source-linkedin" :value (or source-linkedin "") :placeholder "e.g. Indian Express"}]]]
+
+   [:div.grid-3
     [:div.form-group
      [:label {:for "input-author-name"} "Journalist / Author"]
-     [:input#input-author-name.form-input {:type "text" :name "author-name" :value (or author-name "") :placeholder "e.g. Eric Berger"}]]
+     [:input#input-author-name.form-input {:type "text" :name "author-name" :value (or author-name "") :placeholder "e.g. Trisha Mukherjee"}]]
     [:div.form-group
-     [:label {:for "input-author-handle"} "Journalist Handle"]
-     [:input#input-author-handle.form-input {:type "text" :name "author-handle" :value (or author-handle "") :placeholder "e.g. @SciGuySpace"}]]]
+     [:label {:for "input-author-handle"} "Journalist Twitter Handle"]
+     [:input#input-author-handle.form-input {:type "text" :name "author-handle" :value (or author-handle "") :placeholder "e.g. @trishamukherjee"}]]
+    [:div.form-group
+     [:label {:for "input-author-linkedin"} "Journalist LinkedIn Tag"]
+     [:input#input-author-linkedin.form-input {:type "text" :name "author-linkedin" :value (or author-linkedin "") :placeholder "e.g. Trisha Mukherjee"}]]]
 
    [:div.form-group
     [:label {:for "input-text"} "Article Text / Excerpt"]
@@ -186,8 +205,9 @@
          [:p "Punchy hooks, tagged handles, debate prompt"]]]
 
        (copy-card {:id "tw-single"
-                   :title "Single Post (<280 Chars)"
+                   :title "Single Post (<140 Chars)"
                    :badge "Fast Tweet"
+                   :char-limit 140
                    :subtext "Concise hook + tags + debate trigger"
                    :content (get tw :single "Generating...")})
 
@@ -195,30 +215,35 @@
          [:div.card.content-card
           [:div.card-header
            [:div.title-row
-            [:h4.card-title "Mini-Thread (3 Tweets)"]
+            [:h4.card-title "Mini-Thread (3 Tweets, <140 Chars Each)"]
             [:span.badge "Deep Dive"]]
            [:p.card-subtext "Hook announcement -> Implications -> Debate closer"]]
           [:div.card-body
            (if (seq thread)
              (for [[idx tweet] (map-indexed vector thread)]
-               [:div.thread-item {:style "margin-bottom: 0.75rem;"}
-                [:div.thread-num (str "Tweet " (inc idx) "/3:")]
-                [:pre.text-box {:id (str "tw-thread-" idx)} tweet]
-                [:div {:style "margin-top: 0.25rem;"}
-                 (copy-button (str "tw-thread-" idx) (str "Copy Tweet " (inc idx)))]])
+               (let [tw-len (count (or tweet ""))]
+                 [:div.thread-item {:style "margin-bottom: 0.75rem;"}
+                  [:div.thread-num-row {:style "display: flex; justify-content: space-between; margin-bottom: 0.2rem;"}
+                   [:span.thread-num (str "Tweet " (inc idx) "/3:")]
+                   [:span.badge {:class (if (<= tw-len 140) "badge-success" "badge-danger")}
+                    (str tw-len " / 140 chars")]]
+                  [:pre.text-box {:id (str "tw-thread-" idx)} tweet]
+                  [:div {:style "margin-top: 0.25rem;"}
+                   (copy-button (str "tw-thread-" idx) (str "Copy Tweet " (inc idx)))]]))
              [:pre.text-box "Generating thread..."])]])]
 
       [:div.platform-section
        [:div.platform-header
         [:div.platform-icon.whatsapp-icon "💬"]
         [:div
-         [:h3 "WhatsApp Status"]
-         [:p "Mobile-friendly, high-contrast concise summary"]]]
+         [:h3 "WhatsApp Status (<140 Chars)"]
+         [:p "Mobile-friendly, ultra-compact status summary"]]]
 
        (copy-card {:id "wa-status"
                    :title "WhatsApp Status Update"
                    :badge "Mobile Clean"
-                   :subtext "Clean bullets, key takeaway, source credit (<600 chars)"
+                   :char-limit 140
+                   :subtext "Punchline headline + key insight + credit (<140 chars)"
                    :content (or wa "Generating...")})]]]))
 
 (defn page-layout

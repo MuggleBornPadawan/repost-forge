@@ -59,12 +59,17 @@
 (defn handle-generate
   [req]
   (let [params (get-params req)
-        article-data {:url (str/trim (or (:url params) ""))
+        raw-url (str/trim (or (:url params) ""))
+        canon-url (or (not-empty (:canonical-url params)) (scraper/normalize-url raw-url))
+        article-data {:url raw-url
+                      :canonical-url canon-url
                       :title (str/trim (or (:title params) "Untitled News Article"))
                       :source-name (str/trim (or (:source-name params) "Source"))
                       :source-handle (str/trim (or (:source-handle params) ""))
+                      :source-linkedin (str/trim (or (:source-linkedin params) ""))
                       :author-name (str/trim (or (:author-name params) "Staff Reporter"))
                       :author-handle (str/trim (or (:author-handle params) ""))
+                      :author-linkedin (str/trim (or (:author-linkedin params) ""))
                       :text (str/trim (or (:text params) ""))}
         api-key (not-empty (:api-key params))]
     (try
@@ -80,7 +85,11 @@
                                :id new-id
                                :content content
                                :source_name (:source-name article-data)
-                               :author_name (:author-name article-data))
+                               :source_handle (:source-handle article-data)
+                               :source_linkedin (:source-linkedin article-data)
+                               :author_name (:author-name article-data)
+                               :author_handle (:author-handle article-data)
+                               :author_linkedin (:author-linkedin article-data))
             all-history (db/list-promotions default-db-path)]
         ;; Render results + out-of-band swap for history sidebar
         (response
