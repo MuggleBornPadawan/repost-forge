@@ -17,6 +17,150 @@
     [:a.check-link {:href url :target "_blank" :rel "noopener noreferrer" :title (str "Verify on " label)}
      (str "↗ " label)]))
 
+(defn handle-row-component
+  [{:keys [id name publication twitter_handle linkedin_tag verified_by updated_at]} entity-type]
+  [:tr {:id (str "handle-row-" id)}
+   [:td
+    [:div.entity-name-cell
+     [:strong name]
+     (verification-badge verified_by)]]
+   (when (= entity-type "journalist")
+     [:td.text-muted (or publication "—")])
+   [:td
+    (if (seq twitter_handle)
+      [:div.link-cell
+       [:code twitter_handle]
+       (test-link (str "https://x.com/" (str/replace twitter_handle #"^@" "")) "X")]
+      [:span.text-muted "—"])]
+   [:td
+    (if (seq linkedin_tag)
+      [:div.link-cell
+       [:span linkedin_tag]
+       (test-link (str "https://www.linkedin.com/search/results/all/?keywords=" (java.net.URLEncoder/encode (or linkedin_tag name) "UTF-8")) "LinkedIn")]
+      [:span.text-muted "—"])]
+   [:td.text-muted.text-sm
+    (if updated_at (subs (str updated_at) 0 (min 10 (count (str updated_at)))) "—")]
+   [:td.actions-cell
+    [:button.btn.btn-xs.btn-secondary
+     {:hx-get (str "/directory/handles/" id "/edit?entity-type=" entity-type)
+      :hx-target (str "#handle-row-" id)
+      :hx-swap "outerHTML"}
+     "Edit"]
+    [:button.btn.btn-xs.btn-danger
+     {:hx-delete (str "/directory/handles/" id)
+      :hx-target (str "#handle-row-" id)
+      :hx-swap "outerHTML"
+      :hx-confirm (str "Are you sure you want to delete " name "?")}
+     "×"]]])
+
+(defn handle-edit-row-component
+  [{:keys [id name publication twitter_handle linkedin_tag]} entity-type]
+  [:tr.edit-row {:id (str "handle-row-" id)}
+   [:td
+    [:input.form-input.input-sm {:type "text" :name "name" :value (or name "") :required true}]]
+   (when (= entity-type "journalist")
+     [:td
+      [:input.form-input.input-sm {:type "text" :name "publication" :value (or publication "") :placeholder "Publication"}]])
+   [:td
+    [:input.form-input.input-sm {:type "text" :name "twitter-handle" :value (or twitter_handle "") :placeholder "@handle"}]]
+   [:td
+    [:input.form-input.input-sm {:type "text" :name "linkedin-tag" :value (or linkedin_tag "") :placeholder "LinkedIn Tag"}]]
+   [:td {:colspan 2}
+    [:div.edit-actions
+     [:button.btn.btn-xs.btn-primary
+      {:hx-post (str "/directory/handles/" id)
+       :hx-include (str "#handle-row-" id " input")
+       :hx-target (str "#handle-row-" id)
+       :hx-swap "outerHTML"}
+      "Save"]
+     [:button.btn.btn-xs.btn-secondary
+      {:hx-get (str "/directory/handles/" id "/row?entity-type=" entity-type)
+       :hx-target (str "#handle-row-" id)
+       :hx-swap "outerHTML"}
+      "Cancel"]]]])
+
+(defn nav-tabs-component
+  [{:keys [active-tab journalist-count publication-count]}]
+  [:nav.app-tabs
+   [:button.tab-btn
+    {:class (if (= active-tab :generator) "active" "")
+     :hx-get "/tabs/generator"
+     :hx-target "#main-container"
+     :hx-swap "outerHTML"}
+    "⚡ Generator"]
+   [:button.tab-btn
+    {:class (if (= active-tab :journalists) "active" "")
+     :hx-get "/directory/journalists"
+     :hx-target "#main-container"
+     :hx-swap "outerHTML"}
+    "✍️ Journalists"
+    (when (and journalist-count (pos? journalist-count))
+      [:span.badge.badge-tab (str journalist-count)])]
+   [:button.tab-btn
+    {:class (if (= active-tab :publications) "active" "")
+     :hx-get "/directory/publications"
+     :hx-target "#main-container"
+     :hx-swap "outerHTML"}
+    "📰 Publications"
+    (when (and publication-count (pos? publication-count))
+      [:span.badge.badge-tab (str publication-count)])]])
+
+(defn directory-view
+  [{:keys [entity-type items active-tab journalist-count publication-count]}]
+  [:div#main-container.main-container.single-column
+   (nav-tabs-component {:active-tab active-tab
+                        :journalist-count journalist-count
+                        :publication-count publication-count})
+
+   [:div.directory-wrapper
+    [:div.card.add-handle-card
+     [:div.card-header
+      [:h3.card-title (if (= entity-type "journalist") "Add New Journalist" "Add New Publication")]
+      [:p.card-subtext "Saved handles are automatically suggested and populated when fetching news articles."]]
+     [:form.add-handle-form
+      {:hx-post "/directory/handles"
+       :hx-target "#directory-table-body"
+       :hx-swap "afterbegin"}
+      [:input {:type "hidden" :name "entity-type" :value entity-type}]
+      [:div.grid-4
+       [:div.form-group
+        [:label "Name"]
+        [:input.form-input {:type "text" :name "name" :placeholder (if (= entity-type "journalist") "e.g. Trisha Mukherjee" "e.g. The Indian Express") :required true}]]
+       (when (= entity-type "journalist")
+         [:div.form-group
+          [:label "Publication"]
+          [:input.form-input {:type "text" :name "publication" :placeholder "e.g. The Indian Express"}]])
+       [:div.form-group
+        [:label "Twitter Handle"]
+        [:input.form-input {:type "text" :name "twitter-handle" :placeholder "@handle"}]]
+       [:div.form-group
+        [:label "LinkedIn Tag / Company"]
+        [:input.form-input {:type "text" :name "linkedin-tag" :placeholder "LinkedIn name or slug"}]]]
+      [:div {:style "margin-top: 0.5rem; text-align: right;"}
+       [:button.btn.btn-primary {:type "submit" :style "width: auto; padding: 0.5rem 1.25rem;"}
+        (str "+ Add " (if (= entity-type "journalist") "Journalist" "Publication"))]]]]
+
+    [:div.card.directory-table-card
+     [:div.card-header
+      [:h3.card-title (if (= entity-type "journalist") "Journalists Directory" "Publications Directory")]
+      [:p.card-subtext "Edit or verify social handles. These take precedence during article ingestion."]]
+     [:div.table-responsive
+      [:table.data-table
+       [:thead
+        [:tr
+         [:th "Name"]
+         (when (= entity-type "journalist") [:th "Publication"])
+         [:th "Twitter / X"]
+         [:th "LinkedIn"]
+         [:th "Updated"]
+         [:th "Actions"]]]
+       [:tbody#directory-table-body
+        (if (seq items)
+          (for [item items]
+            (handle-row-component item entity-type))
+          [:tr [:td {:colspan (if (= entity-type "journalist") 6 5) :style "text-align: center; color: var(--text-muted); padding: 2rem;"}
+                (str "No " (if (= entity-type "journalist") "journalists" "publications") " saved yet. Add one above or generate a campaign to auto-save!")]])]]]]]])
+
 (defn copy-button
   [target-id label]
   [:button.btn-copy
@@ -273,8 +417,66 @@
                    :subtext "Punchline headline + key insight + credit (<140 chars)"
                    :content (or wa "Generating...")})]]]))
 
+(defn generator-workspace-component
+  [{:keys [history-items initial-form initial-results journalist-count publication-count]}]
+  [:div#main-container.main-container
+   [:div.tabs-header-wrapper
+    (nav-tabs-component {:active-tab :generator
+                         :journalist-count journalist-count
+                         :publication-count publication-count})]
+   [:div.workspace-columns
+    ;; Left Column / Main Workspace
+    [:main.workspace
+     ;; URL Fetcher Card
+     [:div.card.fetcher-card
+      [:div.card-header
+       [:h2.section-heading "1. Input News Article"]
+       [:p.section-sub "Enter an article URL to auto-extract publication, author handles, and content:"]]
+      [:form.fetch-form
+       {:hx-post "/fetch-article"
+        :hx-include "#api-key-input"
+        :hx-target "#article-form-container"
+        :hx-indicator "#fetch-spinner"}
+       [:div.input-with-button
+        [:input.form-input
+         {:type "url"
+          :name "url"
+          :placeholder "https://arstechnica.com/science/2024/... or any news URL"
+          :required true}]
+        [:button.btn.btn-fetch {:type "submit"}
+         "Fetch Article ➔"]]
+       [:div#fetch-spinner.htmx-indicator "Extracting article metadata & handles..."]]
+
+     ;; Form Container
+     [:div#article-form-container
+      (article-form-component (or initial-form {}))]
+
+     ;; Loading indicator for generation
+     [:div#loading-spinner.htmx-indicator.loading-banner
+      [:div.spinner]
+      [:div
+       [:strong "Generating Multi-Platform Variations & Visual..."]
+       [:p "Applying LinkedIn News-to-Thesis template, algorithmic triggers, and handle tagging..."]]]
+
+     ;; Results Container
+     [:div#results-container
+      (if initial-results
+        (promotion-results-component initial-results)
+        [:div.placeholder-state
+         [:div.placeholder-icon "📰"]
+         [:h3 "No Promotions Generated Yet"]
+         [:p "Enter an article URL above, review the extracted journalist/publication handles, and click Generate."]])]]]
+
+    ;; Right Column / History Drawer
+    [:aside.history-sidebar
+     [:div.history-header
+      [:h3 "Saved Promotions"]
+      [:span.history-count (str (count history-items) " items")]]
+     [:div#history-list-wrapper
+      (history-list-component history-items)]]]])
+
 (defn page-layout
-  [{:keys [api-key-configured? history-items initial-form initial-results]}]
+  [{:keys [api-key-configured? history-items initial-form initial-results journalist-count publication-count]}]
   (h/html
    [:html {:lang "en"}
     [:head
@@ -306,60 +508,15 @@
           {:onclick "document.getElementById('api-key-input').type = document.getElementById('api-key-input').type === 'password' ? 'text' : 'password'"}
           "👁"]]]]
 
-      ;; Main App Layout
-      [:div.main-container
-       ;; Left Column / Main Workspace
-       [:main.workspace
-        ;; URL Fetcher Card
-        [:div.card.fetcher-card
-         [:div.card-header
-          [:h2.section-heading "1. Input News Article"]
-          [:p.section-sub "Enter an article URL to auto-extract publication, author handles, and content:"]]
-         [:form.fetch-form
-          {:hx-post "/fetch-article"
-           :hx-include "#api-key-input"
-           :hx-target "#article-form-container"
-           :hx-indicator "#fetch-spinner"}
-          [:div.input-with-button
-           [:input.form-input
-            {:type "url"
-             :name "url"
-             :placeholder "https://arstechnica.com/science/2024/... or any news URL"
-             :required true}]
-           [:button.btn.btn-fetch {:type "submit"}
-            "Fetch Article ➔"]]
-          [:div#fetch-spinner.htmx-indicator "Extracting article metadata & handles..."]]
-
-        ;; Form Container
-        [:div#article-form-container
-         (article-form-component (or initial-form {}))]
-
-        ;; Loading indicator for generation
-        [:div#loading-spinner.htmx-indicator.loading-banner
-         [:div.spinner]
-         [:div
-          [:strong "Generating Multi-Platform Variations & Visual..."]
-          [:p "Applying LinkedIn News-to-Thesis template, algorithmic triggers, and handle tagging..."]]]
-
-        ;; Results Container
-        [:div#results-container
-         (if initial-results
-           (promotion-results-component initial-results)
-           [:div.placeholder-state
-            [:div.placeholder-icon "📰"]
-            [:h3 "No Promotions Generated Yet"]
-            [:p "Enter an article URL above, review the extracted journalist/publication handles, and click Generate."]])]]
-
-       ;; Right Column / History Drawer
-       [:aside.history-sidebar
-        [:div.history-header
-         [:h3 "Saved Promotions"]
-         [:span.history-count (str (count history-items) " items")]]
-        [:div#history-list-wrapper
-         (history-list-component history-items)]]]
+      ;; Main Workspace / Tabs Area
+      (generator-workspace-component {:history-items history-items
+                                      :initial-form initial-form
+                                      :initial-results initial-results
+                                      :journalist-count journalist-count
+                                      :publication-count publication-count})
 
       ;; Toast notification
       [:div#toast.toast "Copied to clipboard!"]]
 
      ;; Client-side scripts
-     [:script {:src "/js/app.js"}]]]]))
+     [:script {:src "/js/app.js"}]]]))

@@ -121,6 +121,27 @@ ON CONFLICT(entity_type, name, publication) DO UPDATE SET
       (exec-raw! db-path sql)
       true)))
 
+(defn list-verified-handles
+  "Lists verified handles for an entity type ('journalist' or 'publication')."
+  [db-path entity-type]
+  (let [sql (str "SELECT * FROM verified_handles
+                  WHERE entity_type = " (sql-escape entity-type) "
+                  ORDER BY updated_at DESC, name ASC;")
+        rows (exec-raw! db-path sql)]
+    (or rows [])))
+
+(defn get-verified-handle-by-id
+  [db-path id]
+  (let [sql (str "SELECT * FROM verified_handles WHERE id = " (int id) " LIMIT 1;")
+        res (exec-raw! db-path sql)]
+    (first res)))
+
+(defn delete-verified-handle!
+  [db-path id]
+  (let [sql (str "DELETE FROM verified_handles WHERE id = " (int id) ";")]
+    (exec-raw! db-path sql)
+    true))
+
 (defn parse-promotion-record
   [rec]
   (if (and rec (:content_json rec))

@@ -185,6 +185,67 @@
     (response 200 (slurp (fs/file path)) mime-type)
     (not-found-response)))
 
+(defn handle-directory-view
+  [entity-type]
+  (let [items (db/list-verified-handles default-db-path entity-type)
+        j-count (count (db/list-verified-handles default-db-path "journalist"))
+        p-count (count (db/list-verified-handles default-db-path "publication"))]
+    (response (h/html (views/directory-view {:entity-type entity-type
+                                            :items items
+                                            :active-tab (if (= entity-type "journalist") :journalists :publications)
+                                            :journalist-count j-count
+                                            :publication-count p-count})))))
+
+(defn handle-generator-tab []
+  (let [history (db/list-promotions default-db-path)
+        j-count (count (db/list-verified-handles default-db-path "journalist"))
+        p-count (count (db/list-verified-handles default-db-path "publication"))]
+    (response (h/html (views/generator-workspace-component {:history-items history
+                                                            :journalist-count j-count
+                                                            :publication-count p-count})))))
+
+(defn handle-save-directory-handle
+  [req]
+  (let [params (get-params req)
+        entity-type (or (:entity-type params) "journalist")
+        handle-data {:entity-type entity-type
+                     :name (:name params)
+                     :publication (:publication params)
+                     :twitter-handle (:twitter-handle params)
+                     :linkedin-tag (:linkedin-tag params)
+                     :verified-by "user_confirmed"}]
+    (db/save-verified-handle! default-db-path handle-data)
+    (let [saved (db/get-verified-handle default-db-path entity-type (:name params) (:publication params))]
+      (response (h/html (views/handle-row-component (or saved handle-data) entity-type))))))
+
+(defn handle-edit-directory-row
+  [id-str req]
+  (if-let [id (parse-long id-str)]
+    (if-let [handle (db/get-verified-handle-by-id default-db-path id)]
+      (let [params (get-params req)
+            entity-type (or (:entity-type params) (:entity_type handle))]
+        (response (h/html (views/handle-edit-row-component handle entity-type))))
+      (not-found-response))
+    (not-found-response)))
+
+(defn handle-get-directory-row
+  [id-str req]
+  (if-let [id (parse-long id-str)]
+    (if-let [handle (db/get-verified-handle-by-id default-db-path id)]
+      (let [params (get-params req)
+            entity-type (or (:entity-type params) (:entity_type handle))]
+        (response (h/html (views/handle-row-component handle entity-type))))
+      (not-found-response))
+    (not-found-response)))
+
+(defn handle-delete-directory-handle
+  [id-str]
+  (if-let [id (parse-long id-str)]
+    (do
+      (db/delete-verified-handle! default-db-path id)
+      (response 200 ""))
+    (not-found-response)))
+
 (defn handle-image
   [filename]
   (let [file (fs/file images-dir filename)]
@@ -202,9 +263,43 @@
       ;; Home
       (and (= method :get) (= uri "/"))
       (let [api-key? (boolean (gemini/get-api-key))
-            history (db/list-promotions default-db-path)]
+            history (db/list-promotions default-db-path)
+            j-count (count (db/list-verified-handles default-db-path "journalist"))
+            p-count (count (db/list-verified-handles default-db-path "publication"))]
         (response (views/page-layout {:api-key-configured? api-key?
-                                      :history-items history})))
+                                      :history-items history
+                                      :journalist-count j-count
+                                      :publication-count p-count})))
+
+      ;; Generator Tab
+      (and (= method :get) (= uri "/tabs/generator"))
+      (handle-generator-tab)
+
+      ;; Directory Views (Journalists / Publications)
+      (and (= method :get) (= uri "/directory/journalists"))
+      (handle-directory-view "journalist")
+
+      (and (= method :get) (= uri "/directory/publications"))
+      (handle-directory-view "publication")
+
+      ;; Directory CRUD
+      (and (= method :post) (= uri "/directory/handles"))
+      (handle-save-directory-handle req)
+
+      (and (= method :get) (re-find #"^/directory/handles/(\d+)/edit$" uri))
+      (let [[_ id] (re-find #"^/directory/handles/(\d+)/edit$" uri)]
+        (handle-edit-directory-row id req))
+
+      (and (= method :get) (re-find #"^/directory/handles/(\d+)/row$" uri))
+      (let [[_ id] (re-find #"^/directory/handles/(\d+)/row$" uri)]
+        (handle-get-directory-row id req))
+
+      (and (= method :post) (re-find #"^/directory/handles/(\d+)$" uri))
+      (handle-save-directory-handle req)
+
+      (and (= method :delete) (re-find #"^/directory/handles/(\d+)$" uri))
+      (let [[_ id] (re-find #"^/directory/handles/(\d+)$" uri)]
+        (handle-delete-directory-handle id))
 
       ;; Fetch article metadata
       (and (= method :post) (= uri "/fetch-article"))

@@ -16,14 +16,53 @@
       (is (= "foo bar" (:d params))))))
 
 (deftest test-routing
-  (testing "GET / returns 200 with HTML dashboard"
+  (testing "GET / returns 200 with HTML dashboard and tabs"
     (let [test-db (str (fs/create-temp-file {:prefix "test-core-" :suffix ".sqlite"}))]
       (try
         (db/init-db! test-db)
-        (let [resp (core/app {:request-method :get :uri "/"})]
-          (is (= 200 (:status resp)))
-          (is (str/includes? (:body resp) "Social News Promoter"))
-          (is (str/includes? (:body resp) "Fetch Article")))
+        (with-redefs [core/default-db-path test-db]
+          (let [resp (core/app {:request-method :get :uri "/"})]
+            (is (= 200 (:status resp)))
+            (is (str/includes? (:body resp) "Social News Promoter"))
+            (is (str/includes? (:body resp) "Journalists"))
+            (is (str/includes? (:body resp) "Publications"))))
+        (finally
+          (fs/delete-if-exists test-db)))))
+
+  (testing "Directory tabs and CRUD routing"
+    (let [test-db (str (fs/create-temp-file {:prefix "test-dir-" :suffix ".sqlite"}))]
+      (try
+        (db/init-db! test-db)
+        (with-redefs [core/default-db-path test-db]
+          ;; 1. GET /directory/journalists
+          (let [resp (core/app {:request-method :get :uri "/directory/journalists"})]
+            (is (= 200 (:status resp)))
+            (is (str/includes? (:body resp) "Journalists Directory")))
+
+          ;; 2. GET /directory/publications
+          (let [resp (core/app {:request-method :get :uri "/directory/publications"})]
+            (is (= 200 (:status resp)))
+            (is (str/includes? (:body resp) "Publications Directory")))
+
+          ;; 3. POST /directory/handles (Add journalist)
+          (let [resp (core/app {:request-method :post
+                                :uri "/directory/handles"
+                                :body "entity-type=journalist&name=John+Doe&publication=Wired&twitter-handle=%40johndoe&linkedin-tag=john-doe"})]
+            (is (= 200 (:status resp)))
+            (is (str/includes? (:body resp) "John Doe"))
+            (is (str/includes? (:body resp) "@johndoe")))
+
+          ;; 4. Check DB and edit row
+          (let [saved (db/get-verified-handle test-db "journalist" "John Doe")
+                id (:id saved)
+                edit-resp (core/app {:request-method :get :uri (str "/directory/handles/" id "/edit")})]
+            (is (= 200 (:status edit-resp)))
+            (is (str/includes? (:body edit-resp) "Save"))
+
+            ;; 5. DELETE handle
+            (let [del-resp (core/app {:request-method :delete :uri (str "/directory/handles/" id)})]
+              (is (= 200 (:status del-resp)))
+              (is (nil? (db/get-verified-handle test-db "journalist" "John Doe"))))))
         (finally
           (fs/delete-if-exists test-db)))))
 
