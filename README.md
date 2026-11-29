@@ -2,36 +2,37 @@
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Stack](https://img.shields.io/badge/Stack-Babashka%20%7C%20HTMX%20%7C%20SQLite-black)](https://babashka.org)
-[![Tests](https://img.shields.io/badge/Tests-12%20suites%20%7C%20204%20passing-brightgreen)](test/)
+[![Tests](https://img.shields.io/badge/Tests-12%20tests%20%7C%20204%20passing-brightgreen)](test/)
 
 > **High-discovery, zero-click social news campaign generator.**  
 > Built with **Babashka**, **http-kit**, **Hiccup**, and **HTMX** on embedded **SQLite**.
 
-RepostForge takes any news article URL, auto-extracts publication metadata and verified journalist handles, and generates platform-tailored reposts following the [LinkedIn News Repost Guidelines](linkedin_news_repost_guidelines.md), Twitter (X) threads, WhatsApp status updates, and contextual editorial visuals.
+RepostForge takes any news article URL, auto-extracts publication metadata and verified journalist handles, and generates platform-tailored reposts following zero-click LinkedIn distribution guidelines, Twitter (X) threads, WhatsApp status updates, and contextual editorial visuals.
 
 ---
 
 ## ⚡ Key Highlights
 
 ### 1. Zero-Click Distribution Playbook
+- **XML Scaffolding & Steerability**: Prompts leverage structured XML tags (`<distribution_playbook>`, `<constraints>`, `<output_schema>`) and explicit word budgets to prevent drift, hallucinations, and conversational bloat.
 - **LinkedIn 3 Algorithmic Triggers**:
-  - **Comment-Driver**: Takes a clear, defensible contrarian stance to spark discussion.
-  - **Save-Driver**: Formatted as a high-intent checklist or mental model peers want to bookmark.
-  - **Repost-Driver**: Ultra-concise insight framed for peers to re-share with their teams.
+  - **Comment-Driver**: Takes a clear, defensible contrarian stance using a mechanical formula to spark debate.
+  - **Save-Driver**: Formatted as a high-intent framework or actionable 3-point checklist peers bookmark.
+  - **Repost-Driver**: Ultra-concise executive paradox framed for peers to re-share with their teams.
 - **Outbound Link Penalty Isolation**: Article links are never placed in the main post body; a dedicated first-comment payload is generated automatically.
 
 ### 2. 4-Tier Social Handle Verification
 Handles for journalists and publications are sourced and verified hierarchically:
 1. **Publisher Metadata**: Schema.org `application/ld+json` (`author.sameAs`, `publisher.sameAs`) and OpenGraph tags (`✓ Official`).
 2. **Persistent Directory**: Local SQLite cache of previously confirmed handles (`★ Saved in DB`).
-3. **Gemini AI Lookup**: Auto-discovers missing handles via Gemini 2.5 Flash (`✦ AI Verified`).
+3. **Gemini AI Lookup**: Auto-discovers missing handles via Gemini (`gemini-flash-lite-latest` by default) (`✦ AI Verified`).
 4. **Interactive Badging & Test Links**: Every handle includes 1-click test links (`↗ X`, `↗ LinkedIn`) to verify live profiles before generating.
 5. **Multi-Publication Author Support**: Resolves outlet-specific beat handles first, falling back to the journalist's global identity.
 
-### 3. Strict Character Constraints
-- **Twitter Single Post**: Strictly `< 140` characters total (Hook + Takeaway + Tags + Question).
-- **Twitter Mini-Thread**: 3 tweets, each strictly `< 140` characters.
-- **WhatsApp Status**: Mobile-friendly punchline + takeaway + credit strictly `< 140` characters.
+### 3. Strict Character & Word-Budget Constraints
+- **Twitter Single Post**: Strictly `< 140` characters total and targeted to 18–23 words (Hook + Takeaway + Tags + Question).
+- **Twitter Mini-Thread**: 3 tweets, each strictly `< 140` characters (18–23 words each).
+- **WhatsApp Status**: Mobile-friendly punchline + takeaway + credit strictly `< 140` characters (16–22 words).
 
 ### 4. Epochal Revision History & Time-Travel
 - Modeled after Clojure's epochal time model (*Identity is a succession of immutable values*).
@@ -109,7 +110,7 @@ bb test
 # or
 bb test-all
 ```
-Executes 12 comprehensive test suites (204 assertions) covering database migrations, deduplication, handle resolution, length sanitization, prompt construction, model resolution, dump/restore, and revision time-travel.
+Executes 12 tests across 5 test suites (204 assertions) covering database migrations, deduplication, handle resolution, length sanitization, XML prompt construction, model resolution, dump/restore, and revision time-travel.
 
 ### 5. Database Backup & Restore (Git-Friendly)
 Binary `.sqlite` databases are omitted from Git to avoid repo bloat and merge conflicts. RepostForge includes tasks for version-controlled, text-based SQL dumps:
@@ -148,7 +149,7 @@ repost-forge/
 │       └── views.clj                # Hiccup HTML components and HTMX attributes
 ├── test/
 │   ├── run_tests.clj                # Test runner
-│   └── social_promoter/             # 11 unit and integration test suites
+│   └── social_promoter/             # 5 unit and integration test suites (12 tests, 204 assertions)
 ├── LICENSE                          # GNU General Public License v3.0
 └── README.md
 ```
