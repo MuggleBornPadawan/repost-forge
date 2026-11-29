@@ -2,7 +2,7 @@
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Stack](https://img.shields.io/badge/Stack-Babashka%20%7C%20HTMX%20%7C%20SQLite-black)](https://babashka.org)
-[![Tests](https://img.shields.io/badge/Tests-11%20suites%20%7C%20166%20passing-brightgreen)](test/)
+[![Tests](https://img.shields.io/badge/Tests-11%20suites%20%7C%20179%20passing-brightgreen)](test/)
 
 > **High-discovery, zero-click social news campaign generator.**  
 > Built with **Babashka**, **http-kit**, **Hiccup**, and **HTMX** on embedded **SQLite**.
@@ -96,9 +96,25 @@ Open **`http://localhost:3000`** in your browser.
 
 ### 4. Run Automated Test Suite
 ```bash
+# Run all test suites
+bb test
+# or
 bb test-all
 ```
-Executes 11 comprehensive test suites (166 assertions) covering database migrations, deduplication, handle resolution, length sanitization, prompt construction, and revision time-travel.
+Executes 11 comprehensive test suites (179 assertions) covering database migrations, deduplication, handle resolution, length sanitization, prompt construction, dump/restore, and revision time-travel.
+
+### 5. Database Backup & Restore (Git-Friendly)
+Binary `.sqlite` databases are omitted from Git to avoid repo bloat and merge conflicts. RepostForge includes tasks for version-controlled, text-based SQL dumps:
+
+```bash
+# Dump active SQLite database to data/backup.sql
+bb db:dump
+
+# Restore SQLite database from data/backup.sql (creates an automatic .bak backup)
+bb db:restore
+```
+
+You can commit `data/backup.sql` directly to Git to synchronize handles and campaign history across machines.
 
 ---
 
@@ -107,7 +123,8 @@ Executes 11 comprehensive test suites (166 assertions) covering database migrati
 ```
 repost-forge/
 ├── bb.edn                           # Babashka project tasks and paths
-├── data/                            # Persistent SQLite database and generated visuals
+├── data/                            # Persistent SQLite database, SQL backup, and generated visuals
+│   ├── backup.sql                   # Text-based Git-friendly SQL database dump
 │   ├── social_promoter.sqlite
 │   └── images/
 ├── resources/

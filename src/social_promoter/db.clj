@@ -355,3 +355,47 @@ SELECT last_insert_rowid() AS id;
   (when (and id (pos? (long id)))
     (let [promo (get-promotion db-path id)]
       (create-revision! db-path id "visual" (:content_json promo) image-prompt image-path))))
+
+(defn dump-db!
+  "Dumps the SQLite database schema and records to a text SQL file."
+  ([db-path] (dump-db! db-path "data/backup.sql"))
+  ([db-path target-sql-path]
+   (when-not (fs/exists? (str db-path))
+     (throw (ex-info (str "Database file does not exist: " db-path) {:db-path db-path})))
+   (let [res (sh "sqlite3" (str db-path) ".dump")]
+     (when-not (zero? (:exit res))
+       (throw (ex-info (str "Failed to dump SQLite DB: " (:err res)) {:exit (:exit res)})))
+     (fs/create-dirs (fs/parent (fs/file target-sql-path)))
+     (spit (fs/file target-sql-path) (:out res))
+     target-sql-path)))
+
+(defn restore-db!
+  "Restores a SQLite database from a text SQL dump file."
+  ([db-path] (restore-db! db-path "data/backup.sql"))
+  ([db-path source-sql-path]
+   (when-not (fs/exists? (str source-sql-path))
+     (throw (ex-info (str "Backup SQL file does not exist: " source-sql-path) {:source source-sql-path})))
+   ;; Safety copy of existing DB if present
+   (when (fs/exists? (str db-path))
+     (fs/copy (str db-path) (str db-path ".bak") {:replace-existing true}))
+   (fs/delete-if-exists (str db-path))
+   (let [sql (slurp (fs/file source-sql-path))
+         res (sh {:in sql} "sqlite3" (str db-path))]
+     (when-not (zero? (:exit res))
+       (throw (ex-info (str "Failed to restore SQLite DB: " (:err res)) {:exit (:exit res)})))
+     (init-db! db-path)
+     true)))
+
+(defn dump-cli!
+  [& args]
+  (let [target (or (first args) "data/backup.sql")]
+    (println "Exporting SQLite database to" target "...")
+    (dump-db! "data/social_promoter.sqlite" target)
+    (println "✓ Database successfully dumped to" target "(ready to be committed to Git).")))
+
+(defn restore-cli!
+  [& args]
+  (let [source (or (first args) "data/backup.sql")]
+    (println "Restoring SQLite database from" source "...")
+    (restore-db! "data/social_promoter.sqlite" source)
+    (println "✓ Database successfully restored from" source ".")))

@@ -1,8 +1,12 @@
 {:paths ["src" "test" "resources"]
  :deps {}
  :tasks
- {:init (require '[social-promoter.core :as core])
+ {:init (do
+          (require '[social-promoter.core :as core])
+          (require '[social-promoter.db :as db]))
   :override-builtin true
   server (apply core/-main *command-line-args*)
   test (load-file "test/run_tests.clj")
-  test-all (load-file "test/run_tests.clj")}}
+  test-all (load-file "test/run_tests.clj")
+  db:dump (apply db/dump-cli! *command-line-args*)
+  db:restore (apply db/restore-cli! *command-line-args*)}}

@@ -1,5 +1,6 @@
 (ns social-promoter.db-test
   (:require [babashka.fs :as fs]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [social-promoter.db :as db]))
 
@@ -111,6 +112,35 @@
         (let [h-other (db/get-verified-handle temp-db "journalist" "Trisha Mukherjee" "The Hindu")]
           (is (some? h-other))
           (is (= "@Trisha_M" (:twitter_handle h-other)))))
+
+      (testing "Database dump and restore"
+        (let [dump-file (str (fs/create-temp-file {:prefix "test-dump-" :suffix ".sql"}))
+              restore-db-path (str (fs/create-temp-file {:prefix "test-restored-" :suffix ".sqlite"}))]
+          (try
+            ;; Dump active database containing promotions, revisions, and handles
+            (is (= dump-file (db/dump-db! temp-db dump-file)))
+            (is (fs/exists? dump-file))
+            (is (pos? (fs/size dump-file)))
+            (let [sql-dump (slurp dump-file)]
+              (is (str/includes? sql-dump "promotions"))
+              (is (str/includes? sql-dump "promotion_revisions"))
+              (is (str/includes? sql-dump "verified_handles"))
+              (is (str/includes? sql-dump "Trisha Mukherjee")))
+
+            ;; Restore into fresh database
+            (is (true? (db/restore-db! restore-db-path dump-file)))
+            (is (fs/exists? restore-db-path))
+            (let [restored-promo (db/get-promotion restore-db-path 1)
+                  restored-revs (db/list-revisions restore-db-path 1)
+                  restored-handle (db/get-verified-handle restore-db-path "journalist" "Trisha Mukherjee")]
+              (is (some? restored-promo))
+              (is (= 3 (count restored-revs)))
+              (is (some? restored-handle))
+              (is (= "@Trisha_M" (:twitter_handle restored-handle))))
+            (finally
+              (fs/delete-if-exists dump-file)
+              (fs/delete-if-exists restore-db-path)
+              (fs/delete-if-exists (str restore-db-path ".bak"))))))
 
       (testing "Delete promotion"
         (let [items (db/list-promotions temp-db)
