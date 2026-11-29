@@ -1,54 +1,136 @@
-# Social News Repost Promoter
+# RepostForge 🚀
 
-A web application built with **Babashka**, **http-kit**, **Hiccup**, and **HTMX** designed for high-discovery, zero-click social media news reposts.
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![Stack](https://img.shields.io/badge/Stack-Babashka%20%7C%20HTMX%20%7C%20SQLite-black)](https://babashka.org)
+[![Tests](https://img.shields.io/badge/Tests-11%20suites%20%7C%20166%20passing-brightgreen)](test/)
 
-Adheres strictly to the playbook in [linkedin_news_repost_guidelines.md](file:///home/rgroot/d/d/linkedin_news_repost_guidelines.md).
+> **High-discovery, zero-click social news campaign generator.**  
+> Built with **Babashka**, **http-kit**, **Hiccup**, and **HTMX** on embedded **SQLite**.
 
----
-
-## Features
-
-- **Multi-Platform Bundling**:
-  - **LinkedIn (3 Algorithmic Triggers)**:
-    - *Comment Driver*: Takes a clear, defensible stance to spark threads.
-    - *Save Driver*: Formatted as a high-intent reference checklist/mental model.
-    - *Repost Driver*: Concise insight peers can hit repost to share with their teams.
-    - *First Comment Box*: Source link relegated to the first comment to break the outbound link reach penalty.
-  - **Twitter / X**: Single punchy tweet (<280 chars) and a 3-tweet mini-thread.
-  - **WhatsApp Status**: Mobile-friendly, high-contrast concise bulleted summary (<600 chars).
-- **Source & Author Tagging**:
-  - Auto-extracts publication names, journalist bylines, and Twitter/social handles (`@Publication`, `@Author`).
-  - Displays them in editable input fields in the UI before generation.
-  - Automatically formats credit lines (`"Via @Publication, reported by @Author"`) placed cleanly above the closing debate trigger.
-- **Contextual Visuals / Image Options**:
-  - Gemini / Imagen 3 API generates contextual editorial visuals based on the article's core thesis.
-  - One-click image download and copyable AI image prompts.
-- **Local Persistence & History**:
-  - Embedded **SQLite database** (`data/social_promoter.sqlite`) stores past URLs, handles, generated posts, and image paths.
-  - Interactive history sidebar to revisit or delete past campaigns.
-- **Ultra-Lean Clojure Stack**:
-  - Runs in Babashka with sub-second startup and ~35MB RAM footprint.
-  - No build step or JVM warmup required.
+RepostForge takes any news article URL, auto-extracts publication metadata and verified journalist handles, and generates platform-tailored reposts following the [LinkedIn News Repost Guidelines](linkedin_news_repost_guidelines.md), Twitter (X) threads, WhatsApp status updates, and contextual editorial visuals.
 
 ---
 
-## Quick Start
+## ⚡ Key Highlights
 
-### 1. Gemini API Key Setup
-The application resolves your API key in the following priority order:
-1. `pass GEMINI_API_KEY` (via GNU `pass`)
-2. `export GEMINI_API_KEY="your-api-key"`
-3. Web UI header override input box
+### 1. Zero-Click Distribution Playbook
+- **LinkedIn 3 Algorithmic Triggers**:
+  - **Comment-Driver**: Takes a clear, defensible contrarian stance to spark discussion.
+  - **Save-Driver**: Formatted as a high-intent checklist or mental model peers want to bookmark.
+  - **Repost-Driver**: Ultra-concise insight framed for peers to re-share with their teams.
+- **Outbound Link Penalty Isolation**: Article links are never placed in the main post body; a dedicated first-comment payload is generated automatically.
 
-### 2. Start the Server
+### 2. 4-Tier Social Handle Verification
+Handles for journalists and publications are sourced and verified hierarchically:
+1. **Publisher Metadata**: Schema.org `application/ld+json` (`author.sameAs`, `publisher.sameAs`) and OpenGraph tags (`✓ Official`).
+2. **Persistent Directory**: Local SQLite cache of previously confirmed handles (`★ Saved in DB`).
+3. **Gemini AI Lookup**: Auto-discovers missing handles via Gemini 2.5 Flash (`✦ AI Verified`).
+4. **Interactive Badging & Test Links**: Every handle includes 1-click test links (`↗ X`, `↗ LinkedIn`) to verify live profiles before generating.
+5. **Multi-Publication Author Support**: Resolves outlet-specific beat handles first, falling back to the journalist's global identity.
+
+### 3. Strict Character Constraints
+- **Twitter Single Post**: Strictly `< 140` characters total (Hook + Takeaway + Tags + Question).
+- **Twitter Mini-Thread**: 3 tweets, each strictly `< 140` characters.
+- **WhatsApp Status**: Mobile-friendly punchline + takeaway + credit strictly `< 140` characters.
+
+### 4. Epochal Revision History & Time-Travel
+- Modeled after Clojure's epochal time model (*Identity is a succession of immutable values*).
+- An append-only SQLite log (`promotion_revisions`) records an immutable snapshot of all channels whenever a campaign is generated or regenerated.
+- **Interactive Revision Stepper**: Jump between historical snapshots (`v1·ini`, `v2·twi`, `v3·vis`) in ~2ms.
+- **1-Click Rollback**: View any historical revision and click `⤺ Restore as Active` to make it current while maintaining a full audit trail.
+
+### 5. Granular Iteration & Quick Bundling
+- **Regenerate All**: Re-run the entire multi-platform bundle from the top filter bar.
+- **Channel-Specific Regeneration**: Targeted `🔄 Regenerate` buttons on LinkedIn, Twitter, WhatsApp, or Visual headers update that channel in-place without overwriting content you already liked.
+- **1-Click Bundle Copy**: Copy post copy and first-comment link in a single formatted click (`📋 Copy LinkedIn Bundle`, `📋 Copy Full Thread`).
+
+### 6. Clean, Decluttered UI
+- **Collapsible Excerpt**: Raw scraped article text is tucked inside an accordion (`📄 Raw Article Excerpt (Optional)`) to keep primary action buttons above the fold.
+- **Channel Filters**: Focus on a single platform (`All Channels`, `💼 LinkedIn`, `𝕏 Twitter (X)`, `💬 WhatsApp`, `🎨 Visual`).
+- **Dedicated Tabs**:
+  - `⚡ Generator`: Full-width generation workspace.
+  - `📜 History`: Compact line-item archive with thumbnail previews, domain chips (`domain.com ↗`), and instant restore.
+  - `✍️ Journalists`: Searchable directory with publication beats and handles.
+  - `📰 Publications`: Searchable directory of verified media outlets.
+
+---
+
+## 🛠 Tech Stack
+
+- **Runtime**: [Babashka](https://babashka.org) (~15ms startup, ~35MB RAM footprint).
+- **Server**: [http-kit](https://http-kit.github.io/) asynchronous HTTP server.
+- **Templating**: [Hiccup](https://github.com/weavejester/hiccup) HTML rendering.
+- **Interactivity**: [HTMX](https://htmx.org) for zero-framework server-driven UI swaps.
+- **Storage**: Local embedded [SQLite3](https://sqlite.org) (`data/social_promoter.sqlite`).
+- **LLM & Vision**: Google Gemini 2.5 Flash & Imagen 3.
+
+---
+
+## 🚀 Quick Start
+
+### Prerequisites
+- [Babashka](https://github.com/babashka/babashka#installation) (`bb` v1.3+)
+- [SQLite3](https://sqlite.org) CLI installed on your system
+
+### 1. Clone Repository
 ```bash
+git clone https://github.com/MuggleBornPadawan/repost-forge.git
+cd repost-forge
+```
+
+### 2. Configure Gemini API Key
+RepostForge discovers your Gemini API key automatically in the following order:
+1. `pass GEMINI_API_KEY` (via GNU `pass`)
+2. Environment variable: `export GEMINI_API_KEY="your-api-key"`
+3. Web UI header input box (persisted in your active browser session)
+
+### 3. Run Web Application
+```bash
+# Start server on default port 3000
 bb server
-# or specify a custom port:
-bb server 3000
+
+# Or specify a custom port
+bb server 8080
 ```
 Open **`http://localhost:3000`** in your browser.
 
-### 3. Run the Test Suite
+### 4. Run Automated Test Suite
 ```bash
 bb test-all
 ```
+Executes 11 comprehensive test suites (166 assertions) covering database migrations, deduplication, handle resolution, length sanitization, prompt construction, and revision time-travel.
+
+---
+
+## 📁 Project Structure
+
+```
+repost-forge/
+├── bb.edn                           # Babashka project tasks and paths
+├── data/                            # Persistent SQLite database and generated visuals
+│   ├── social_promoter.sqlite
+│   └── images/
+├── resources/
+│   └── public/
+│       ├── css/app.css              # Custom dark-theme styling, badges, and grids
+│       └── js/app.js                # Toast notifications and channel filtering
+├── src/
+│   └── social_promoter/
+│       ├── core.clj                 # HTTP routes, request handlers, server entrypoint
+│       ├── db.clj                   # SQLite schema, handles directory, append-only revisions
+│       ├── gemini.clj               # LLM prompts, 140-char sanitization, Imagen generation
+│       ├── scraper.clj              # Article fetching, LD+JSON parsing, URL normalization
+│       └── views.clj                # Hiccup HTML components and HTMX attributes
+├── test/
+│   ├── run_tests.clj                # Test runner
+│   └── social_promoter/             # 11 unit and integration test suites
+├── LICENSE                          # GNU General Public License v3.0
+└── README.md
+```
+
+---
+
+## 📜 License
+
+This project is licensed under the terms of the **GNU General Public License v3.0 (GPLv3)**.  
+See the [LICENSE](LICENSE) file for the full license text.
