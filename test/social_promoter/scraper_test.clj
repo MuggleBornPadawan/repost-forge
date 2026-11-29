@@ -9,7 +9,12 @@
     (is (= "https://example.com/article/1"
            (scraper/normalize-url "https://example.com/article/1/")))
     (is (= "https://example.com/article/1?id=42"
-           (scraper/normalize-url "https://example.com/article/1?id=42&fbclid=abc12345")))))
+           (scraper/normalize-url "https://example.com/article/1?id=42&fbclid=abc12345"))))
+
+  (testing "Domain extraction"
+    (is (= "example.com" (scraper/extract-domain "https://www.example.com/article/1")))
+    (is (= "indianexpress.com" (scraper/extract-domain "https://indianexpress.com/article/cities/delhi/123/")))
+    (is (= "thehindu.com" (scraper/extract-domain "http://thehindu.com")))))
 
 (deftest test-html-metadata-extraction
   (let [sample-html "

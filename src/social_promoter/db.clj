@@ -57,12 +57,12 @@ CREATE TABLE IF NOT EXISTS verified_handles (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   entity_type TEXT NOT NULL,
   name TEXT NOT NULL,
+  domain TEXT,
   publication TEXT,
   twitter_handle TEXT,
   linkedin_tag TEXT,
   verified_by TEXT,
-  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE(entity_type, name, publication)
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_handles_name ON verified_handles(entity_type, name);
 
@@ -86,54 +86,154 @@ CREATE INDEX IF NOT EXISTS idx_revs_promo ON promotion_revisions(promotion_id, r
     (safe-alter-table! db-path "ALTER TABLE promotions ADD COLUMN author_linkedin TEXT;")
     (safe-alter-table! db-path "ALTER TABLE promotions ADD COLUMN active_revision_num INTEGER DEFAULT 1;")
     (safe-alter-table! db-path "CREATE UNIQUE INDEX IF NOT EXISTS idx_promotions_canonical_url ON promotions(canonical_url) WHERE canonical_url IS NOT NULL AND canonical_url != '';")
+    (safe-alter-table! db-path "ALTER TABLE verified_handles ADD COLUMN domain TEXT;")
+    (safe-alter-table! db-path "CREATE INDEX IF NOT EXISTS idx_handles_domain ON verified_handles(domain);")
+    ;; Deduplicate existing publication handles keeping highest id
+    (try
+      (exec-raw! db-path "DELETE FROM verified_handles
+                          WHERE id NOT IN (
+                            SELECT MAX(id)
+                            FROM verified_handles
+                            GROUP BY entity_type,
+                                     CASE WHEN entity_type = 'publication' AND domain IS NOT NULL AND domain != '' THEN domain
+                                          ELSE lower(trim(name)) END,
+                                     ifnull(lower(trim(publication)), '')
+                          );")
+      (catch Exception _ nil))
+    ;; Backfill domain for Indian Express if missing
+    (try
+      (exec-raw! db-path "UPDATE verified_handles SET domain = 'indianexpress.com'
+                          WHERE entity_type = 'publication' AND lower(name) LIKE '%indian express%' AND (domain IS NULL OR domain = '');")
+      (catch Exception _ nil))
+    (safe-alter-table! db-path "CREATE UNIQUE INDEX IF NOT EXISTS idx_handles_pub_domain ON verified_handles(domain) WHERE entity_type = 'publication' AND domain IS NOT NULL AND domain != '';")
+    (safe-alter-table! db-path "CREATE UNIQUE INDEX IF NOT EXISTS idx_handles_pub_name ON verified_handles(lower(trim(name))) WHERE entity_type = 'publication' AND (domain IS NULL OR domain = '');")
+    (safe-alter-table! db-path "CREATE UNIQUE INDEX IF NOT EXISTS idx_handles_journalist ON verified_handles(lower(trim(name)), ifnull(lower(trim(publication)), '')) WHERE entity_type = 'journalist';")
     true))
+
+(defn clean-domain
+  "Extracts and normalizes clean base domain (e.g. 'https://www.indianexpress.com/article' -> 'indianexpress.com')."
+  [s]
+  (when (and s (seq (str/trim (str s))))
+    (let [trimmed (str/lower-case (str/trim (str s)))
+          no-proto (str/replace trimmed #"^https?://" "")
+          host (first (str/split no-proto #"[/?#:]"))
+          clean (str/replace (or host "") #"^www\." "")]
+      (when (seq clean) clean))))
+
+(defn normalize-pub-name
+  "Strips leading 'the ' and trims for publication comparison."
+  [s]
+  (when (and s (seq (str/trim (str s))))
+    (-> (str/trim (str s))
+        str/lower-case
+        (str/replace #"^the\s+" "")
+        str/trim)))
 
 (defn get-verified-handle
   "Finds a verified handle in the database for an entity.
+   For publications, looks up by domain first, then by clean/normalized name.
    For journalists, prioritizes publication-specific handles, then falls back to any known handle for that person."
-  ([db-path entity-type name] (get-verified-handle db-path entity-type name nil))
-  ([db-path entity-type name publication]
-   (when (and name (seq (str/trim name)))
-     (let [clean-name (str/lower-case (str/trim name))
-           sql (if (and publication (seq (str/trim publication)))
-                 (str "SELECT * FROM verified_handles
-                       WHERE entity_type = " (sql-escape entity-type) "
-                         AND lower(name) = " (sql-escape clean-name) "
-                       ORDER BY (lower(ifnull(publication, '')) = " (sql-escape (str/lower-case (str/trim publication))) ") DESC, id DESC
-                       LIMIT 1;")
-                 (str "SELECT * FROM verified_handles
-                       WHERE entity_type = " (sql-escape entity-type) "
-                         AND lower(name) = " (sql-escape clean-name) "
-                       ORDER BY id DESC LIMIT 1;"))
-           res (exec-raw! db-path sql)]
-       (first res)))))
+  ([db-path entity-type name] (get-verified-handle db-path entity-type name nil nil))
+  ([db-path entity-type name publication] (get-verified-handle db-path entity-type name publication nil))
+  ([db-path entity-type name publication domain]
+   (let [clean-name (when (seq (str/trim (or name ""))) (str/lower-case (str/trim name)))
+         norm-name (normalize-pub-name clean-name)
+         clean-dom (clean-domain domain)]
+     (cond
+       (= entity-type "publication")
+       (let [name-clause (when clean-name
+                           (str "(lower(name) = " (sql-escape clean-name) " OR "
+                                "lower(name) = " (sql-escape norm-name) " OR "
+                                "lower(name) = " (sql-escape (str "the " norm-name)) ")"))
+             sql (cond
+                   (and clean-dom name-clause)
+                   (str "SELECT * FROM verified_handles
+                         WHERE entity_type = 'publication'
+                           AND (domain = " (sql-escape clean-dom) " OR " name-clause ")
+                         ORDER BY (domain = " (sql-escape clean-dom) ") DESC, (lower(name) = " (sql-escape clean-name) ") DESC, id DESC LIMIT 1;")
+                   clean-dom
+                   (str "SELECT * FROM verified_handles
+                         WHERE entity_type = 'publication' AND domain = " (sql-escape clean-dom) "
+                         ORDER BY id DESC LIMIT 1;")
+                   name-clause
+                   (str "SELECT * FROM verified_handles
+                         WHERE entity_type = 'publication' AND " name-clause "
+                         ORDER BY (lower(name) = " (sql-escape clean-name) ") DESC, id DESC LIMIT 1;")
+                   :else nil)]
+         (when sql (first (exec-raw! db-path sql))))
+
+       (= entity-type "journalist")
+       (when clean-name
+         (let [sql (if (and publication (seq (str/trim publication)))
+                     (str "SELECT * FROM verified_handles
+                           WHERE entity_type = 'journalist'
+                             AND lower(name) = " (sql-escape clean-name) "
+                           ORDER BY (lower(ifnull(publication, '')) = " (sql-escape (str/lower-case (str/trim publication))) ") DESC, id DESC
+                           LIMIT 1;")
+                     (str "SELECT * FROM verified_handles
+                           WHERE entity_type = 'journalist'
+                             AND lower(name) = " (sql-escape clean-name) "
+                           ORDER BY id DESC LIMIT 1;"))]
+           (first (exec-raw! db-path sql))))
+
+       :else nil))))
 
 (defn save-verified-handle!
-  "Saves or updates a verified handle in the database."
-  [db-path {:keys [entity-type name publication twitter-handle linkedin-tag verified-by]}]
-  (when (and name (seq (str/trim name)))
-    (let [clean-name (str/trim name)
-          clean-pub (when (seq (str/trim (or publication ""))) (str/trim publication))
-          sql (str "
-INSERT INTO verified_handles (
-  entity_type, name, publication, twitter_handle, linkedin_tag, verified_by, updated_at
-) VALUES (
-  " (sql-escape entity-type) ",
-  " (sql-escape clean-name) ",
-  " (sql-escape clean-pub) ",
-  " (sql-escape twitter-handle) ",
-  " (sql-escape linkedin-tag) ",
-  " (sql-escape (or verified-by "user_confirmed")) ",
-  CURRENT_TIMESTAMP
-)
-ON CONFLICT(entity_type, name, publication) DO UPDATE SET
-  twitter_handle = excluded.twitter_handle,
-  linkedin_tag = excluded.linkedin_tag,
-  verified_by = excluded.verified_by,
-  updated_at = CURRENT_TIMESTAMP;
-")]
-      (exec-raw! db-path sql)
-      true)))
+  "Saves or updates a verified handle in the database with strict deduplication.
+   Publications are deduplicated by domain or normalized name.
+   Journalists are deduplicated by normalized name and publication."
+  [db-path {:keys [entity-type name publication domain twitter-handle linkedin-tag verified-by]}]
+  (let [clean-name (when (seq (str/trim (or name ""))) (str/trim name))
+        clean-pub (when (seq (str/trim (or publication ""))) (str/trim publication))
+        clean-dom (clean-domain (or domain (when (= entity-type "publication") clean-pub)))
+        v-by (or verified-by "user_confirmed")]
+    (when (or clean-name clean-dom)
+      (if (= entity-type "publication")
+        (let [existing (get-verified-handle db-path "publication" clean-name nil clean-dom)]
+          (if existing
+            (let [sql (str "UPDATE verified_handles SET "
+                           (when clean-name (str "name = " (sql-escape clean-name) ", "))
+                           (when clean-dom (str "domain = " (sql-escape clean-dom) ", "))
+                           (when (seq twitter-handle) (str "twitter_handle = " (sql-escape twitter-handle) ", "))
+                           (when (seq linkedin-tag) (str "linkedin_tag = " (sql-escape linkedin-tag) ", "))
+                           "verified_by = " (sql-escape v-by) ", "
+                           "updated_at = CURRENT_TIMESTAMP "
+                           "WHERE id = " (:id existing) ";")]
+              (exec-raw! db-path sql)
+              true)
+            (let [sql (str "INSERT INTO verified_handles (entity_type, name, domain, publication, twitter_handle, linkedin_tag, verified_by, updated_at) "
+                           "VALUES ('publication', "
+                           (sql-escape (or clean-name clean-dom)) ", "
+                           (sql-escape clean-dom) ", "
+                           (sql-escape "") ", "
+                           (sql-escape twitter-handle) ", "
+                           (sql-escape linkedin-tag) ", "
+                           (sql-escape v-by) ", CURRENT_TIMESTAMP);")]
+              (exec-raw! db-path sql)
+              true)))
+        ;; Journalist
+        (let [existing (get-verified-handle db-path "journalist" clean-name clean-pub)]
+          (if existing
+            (let [sql (str "UPDATE verified_handles SET "
+                           "name = " (sql-escape clean-name) ", "
+                           "publication = " (sql-escape (or clean-pub "")) ", "
+                           (when (seq twitter-handle) (str "twitter_handle = " (sql-escape twitter-handle) ", "))
+                           (when (seq linkedin-tag) (str "linkedin_tag = " (sql-escape linkedin-tag) ", "))
+                           "verified_by = " (sql-escape v-by) ", "
+                           "updated_at = CURRENT_TIMESTAMP "
+                           "WHERE id = " (:id existing) ";")]
+              (exec-raw! db-path sql)
+              true)
+            (let [sql (str "INSERT INTO verified_handles (entity_type, name, publication, domain, twitter_handle, linkedin_tag, verified_by, updated_at) "
+                           "VALUES ('journalist', "
+                           (sql-escape clean-name) ", "
+                           (sql-escape (or clean-pub "")) ", "
+                           "NULL, "
+                           (sql-escape twitter-handle) ", "
+                           (sql-escape linkedin-tag) ", "
+                           (sql-escape v-by) ", CURRENT_TIMESTAMP);")]
+              (exec-raw! db-path sql)
+              true)))))))
 
 (defn list-verified-handles
   "Lists verified handles for an entity type ('journalist' or 'publication')."

@@ -113,6 +113,48 @@
           (is (some? h-other))
           (is (= "@Trisha_M" (:twitter_handle h-other)))))
 
+      (testing "Publication deduplication by domain and name"
+        ;; Clean domain normalization
+        (is (= "indianexpress.com" (db/clean-domain "https://www.indianexpress.com/article/123")))
+        (is (= "indianexpress.com" (db/clean-domain "indianexpress.com")))
+        (is (= "thehindu.com" (db/clean-domain "http://thehindu.com/news/")))
+
+        ;; First save of publication
+        (is (true? (db/save-verified-handle! temp-db
+                                             {:entity-type "publication"
+                                              :name "The Indian Express"
+                                              :domain "indianexpress.com"
+                                              :twitter-handle "@indianexpress"
+                                              :linkedin-tag "The Indian Express"})))
+        ;; Second save with different casing / title variation but same domain
+        (is (true? (db/save-verified-handle! temp-db
+                                             {:entity-type "publication"
+                                              :name "Indian Express"
+                                              :domain "https://www.indianexpress.com"
+                                              :twitter-handle "@indianexpress"
+                                              :linkedin-tag "The Indian Express"})))
+        ;; Third save with name variation
+        (is (true? (db/save-verified-handle! temp-db
+                                             {:entity-type "publication"
+                                              :name "The Indian Express"
+                                              :twitter-handle "@indianexpress"})))
+        ;; Assert only 1 publication entry exists in total
+        (let [pubs (db/list-verified-handles temp-db "publication")]
+          (is (= 1 (count pubs)))
+          (let [pub (first pubs)]
+            (is (= "indianexpress.com" (:domain pub)))
+            (is (= "@indianexpress" (:twitter_handle pub)))))
+
+        ;; Lookup by domain
+        (let [by-dom (db/get-verified-handle temp-db "publication" nil nil "indianexpress.com")]
+          (is (some? by-dom))
+          (is (= "@indianexpress" (:twitter_handle by-dom))))
+
+        ;; Lookup by name
+        (let [by-name (db/get-verified-handle temp-db "publication" "The Indian Express")]
+          (is (some? by-name))
+          (is (= "indianexpress.com" (:domain by-name)))))
+
       (testing "Database dump and restore"
         (let [dump-file (str (fs/create-temp-file {:prefix "test-dump-" :suffix ".sql"}))
               restore-db-path (str (fs/create-temp-file {:prefix "test-restored-" :suffix ".sqlite"}))]

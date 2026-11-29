@@ -47,6 +47,21 @@
       (catch Exception _
         (str/replace (str/trim raw-url) #"/+$" "")))))
 
+(defn extract-domain
+  "Extracts clean base domain from a URL (e.g. 'https://www.indianexpress.com/article' -> 'indianexpress.com')."
+  [raw-url]
+  (when (seq (str/trim (or raw-url "")))
+    (try
+      (let [uri (java.net.URI. (str/trim raw-url))
+            host (.getHost uri)
+            clean (str/replace (or host "") #"^www\." "")]
+        (when (seq clean) (str/lower-case clean)))
+      (catch Exception _
+        (let [s (str/replace (str/trim raw-url) #"^https?://" "")
+              host (first (str/split s #"[/?#:]"))]
+          (when (seq host)
+            (str/lower-case (str/replace host #"^www\." ""))))))))
+
 (defn extract-meta
   "Finds a meta tag by attribute key and value, extracting its content attribute."
   [html attr-key attr-val]
@@ -225,6 +240,7 @@
   "Extracts all metadata, canonical URL, and article text from an HTML string."
   [html raw-url]
   (let [canonical-url (extract-canonical-url html raw-url)
+        domain (extract-domain (or canonical-url raw-url))
         title (extract-title html raw-url)
         source-name (derive-source-name html raw-url)
         author-name (extract-author html)
@@ -234,6 +250,7 @@
         body-text (extract-article-text html)]
     {:url (or raw-url canonical-url)
      :canonical-url canonical-url
+     :source-domain domain
      :title title
      :source-name source-name
      :source-handle source-handle
@@ -258,8 +275,10 @@
         (parse-html (:body resp) norm-url)
         {:error (str "HTTP " (:status resp) " error while fetching URL.")
          :url raw-url
-         :canonical-url norm-url}))
+         :canonical-url norm-url
+         :source-domain (extract-domain norm-url)}))
     (catch Exception e
       {:error (str "Failed to fetch article: " (.getMessage e))
        :url raw-url
-       :canonical-url (normalize-url raw-url)})))
+       :canonical-url (normalize-url raw-url)
+       :source-domain (extract-domain raw-url)})))

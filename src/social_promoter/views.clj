@@ -29,14 +29,19 @@
      (str "↗ " label)]))
 
 (defn handle-row-component
-  [{:keys [id name publication twitter_handle linkedin_tag verified_by updated_at]} entity-type]
+  [{:keys [id name domain publication twitter_handle linkedin_tag verified_by updated_at]} entity-type]
   [:tr {:id (str "handle-row-" id)}
    [:td
     [:div.entity-name-cell
      [:strong name]
      (verification-badge verified_by)]]
-   (when (= entity-type "journalist")
-     [:td.text-muted (or publication "—")])
+   (if (= entity-type "journalist")
+     [:td.text-muted (or publication "—")]
+     [:td
+      (if (seq domain)
+        [:a.check-link {:href (str "https://" domain) :target "_blank" :rel "noopener noreferrer" :title (str "Visit " domain)}
+         (str "🌐 " domain " ↗")]
+        [:span.text-muted "—"])])
    [:td
     (if (seq twitter_handle)
       [:div.link-cell
@@ -65,13 +70,16 @@
      "×"]]])
 
 (defn handle-edit-row-component
-  [{:keys [id name publication twitter_handle linkedin_tag]} entity-type]
+  [{:keys [id name domain publication twitter_handle linkedin_tag]} entity-type]
   [:tr.edit-row {:id (str "handle-row-" id)}
+   [:input {:type "hidden" :name "entity-type" :value entity-type}]
    [:td
     [:input.form-input.input-sm {:type "text" :name "name" :value (or name "") :required true}]]
-   (when (= entity-type "journalist")
+   (if (= entity-type "journalist")
      [:td
-      [:input.form-input.input-sm {:type "text" :name "publication" :value (or publication "") :placeholder "Publication"}]])
+      [:input.form-input.input-sm {:type "text" :name "publication" :value (or publication "") :placeholder "Publication"}]]
+     [:td
+      [:input.form-input.input-sm {:type "text" :name "domain" :value (or domain "") :placeholder "e.g. indianexpress.com"}]])
    [:td
     [:input.form-input.input-sm {:type "text" :name "twitter-handle" :value (or twitter_handle "") :placeholder "@handle"}]]
    [:td
@@ -208,10 +216,13 @@
        [:div.form-group
         [:label "Name"]
         [:input.form-input {:type "text" :name "name" :placeholder (if (= entity-type "journalist") "e.g. Trisha Mukherjee" "e.g. The Indian Express") :required true}]]
-       (when (= entity-type "journalist")
+       (if (= entity-type "journalist")
          [:div.form-group
           [:label "Publication"]
-          [:input.form-input {:type "text" :name "publication" :placeholder "e.g. The Indian Express"}]])
+          [:input.form-input {:type "text" :name "publication" :placeholder "e.g. The Indian Express"}]]
+         [:div.form-group
+          [:label "Website / Domain"]
+          [:input.form-input {:type "text" :name "domain" :placeholder "e.g. indianexpress.com"}]])
        [:div.form-group
         [:label "Twitter Handle"]
         [:input.form-input {:type "text" :name "twitter-handle" :placeholder "@handle"}]]
@@ -231,7 +242,7 @@
        [:thead
         [:tr
          [:th "Name"]
-         (when (= entity-type "journalist") [:th "Publication"])
+         (if (= entity-type "journalist") [:th "Publication"] [:th "Website / Domain"])
          [:th "Twitter / X"]
          [:th "LinkedIn"]
          [:th "Updated"]
@@ -240,7 +251,7 @@
         (if (seq items)
           (for [item items]
             (handle-row-component item entity-type))
-          [:tr [:td {:colspan (if (= entity-type "journalist") 6 5) :style "text-align: center; color: var(--text-muted); padding: 2rem;"}
+          [:tr [:td {:colspan 6 :style "text-align: center; color: var(--text-muted); padding: 2rem;"}
                 (str "No " (if (= entity-type "journalist") "journalists" "publications") " saved yet. Add one above or generate a campaign to auto-save!")]])]]]]]])
 
 (defn copy-button

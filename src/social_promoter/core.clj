@@ -50,9 +50,10 @@
 (defn enhance-with-verified-handles
   [api-key parsed]
   (let [source-name (:source-name parsed)
+        source-domain (:source-domain parsed)
         author-name (:author-name parsed)
-        ;; 1. Publication handle check
-        db-pub (db/get-verified-handle default-db-path "publication" source-name)
+        ;; 1. Publication handle check (by domain first, then name)
+        db-pub (db/get-verified-handle default-db-path "publication" source-name nil source-domain)
         pub-info (if db-pub
                    {:source-handle (or (:twitter_handle db-pub) (:source-handle parsed))
                     :source-linkedin (or (:linkedin_tag db-pub) (:source-linkedin parsed))
@@ -115,12 +116,15 @@
     (try
       ;; Save user-approved handles to persistent directory
       (when (seq (:source-name article-data))
-        (db/save-verified-handle! default-db-path
-                                  {:entity-type "publication"
-                                   :name (:source-name article-data)
-                                   :twitter-handle (:source-handle article-data)
-                                   :linkedin-tag (:source-linkedin article-data)
-                                   :verified-by "user_confirmed"}))
+        (let [domain (or (scraper/extract-domain (:canonical-url article-data))
+                         (scraper/extract-domain (:url article-data)))]
+          (db/save-verified-handle! default-db-path
+                                    {:entity-type "publication"
+                                     :name (:source-name article-data)
+                                     :domain domain
+                                     :twitter-handle (:source-handle article-data)
+                                     :linkedin-tag (:source-linkedin article-data)
+                                     :verified-by "user_confirmed"})))
       (when (seq (:author-name article-data))
         (db/save-verified-handle! default-db-path
                                   {:entity-type "journalist"
@@ -331,12 +335,13 @@
         entity-type (or (:entity-type params) "journalist")
         handle-data {:entity-type entity-type
                      :name (:name params)
+                     :domain (:domain params)
                      :publication (:publication params)
                      :twitter-handle (:twitter-handle params)
                      :linkedin-tag (:linkedin-tag params)
                      :verified-by "user_confirmed"}]
     (db/save-verified-handle! default-db-path handle-data)
-    (let [saved (db/get-verified-handle default-db-path entity-type (:name params) (:publication params))]
+    (let [saved (db/get-verified-handle default-db-path entity-type (:name params) (:publication params) (:domain params))]
       (response (h/html (views/handle-row-component (or saved handle-data) entity-type))))))
 
 (defn handle-edit-directory-row

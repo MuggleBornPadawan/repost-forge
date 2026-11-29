@@ -23,13 +23,11 @@ CREATE TABLE verified_handles (
   twitter_handle TEXT,
   linkedin_tag TEXT,
   verified_by TEXT,
-  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, domain TEXT,
   UNIQUE(entity_type, name, publication)
 );
-INSERT INTO verified_handles VALUES(3,'publication','The Indian Express',NULL,'@indianexpress','The Indian Express','user_confirmed','2026-11-29 12:54:59');
-INSERT INTO verified_handles VALUES(4,'journalist','Trisha Mukherjee','The Indian Express','@trishamukherjee','Trisha Mukherjee','user_confirmed','2026-11-29 12:57:50');
-INSERT INTO verified_handles VALUES(5,'publication','The Indian Express',NULL,'@indianexpress','The Indian Express','user_confirmed','2026-11-29 12:55:12');
-INSERT INTO verified_handles VALUES(7,'publication','The Indian Express',NULL,'@indianexpress','The Indian Express','user_confirmed','2026-11-29 12:57:49');
+INSERT INTO verified_handles VALUES(4,'journalist','Trisha Mukherjee','The Indian Express','@trishamukherjee','Trisha Mukherjee','user_confirmed','2026-11-29 12:57:50',NULL);
+INSERT INTO verified_handles VALUES(7,'publication','The Indian Express',NULL,'@indianexpress','The Indian Express','user_confirmed','2026-11-29 12:57:49','indianexpress.com');
 CREATE TABLE promotion_revisions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   promotion_id INTEGER NOT NULL REFERENCES promotions(id) ON DELETE CASCADE,
@@ -50,4 +48,8 @@ CREATE INDEX idx_promotions_created_at ON promotions(created_at DESC);
 CREATE UNIQUE INDEX idx_promotions_canonical_url ON promotions(canonical_url) WHERE canonical_url IS NOT NULL AND canonical_url != '';
 CREATE INDEX idx_handles_name ON verified_handles(entity_type, name);
 CREATE INDEX idx_revs_promo ON promotion_revisions(promotion_id, revision_num DESC);
+CREATE INDEX idx_handles_domain ON verified_handles(domain);
+CREATE UNIQUE INDEX idx_handles_pub_domain ON verified_handles(domain) WHERE entity_type = 'publication' AND domain IS NOT NULL AND domain != '';
+CREATE UNIQUE INDEX idx_handles_pub_name ON verified_handles(lower(trim(name))) WHERE entity_type = 'publication' AND (domain IS NULL OR domain = '');
+CREATE UNIQUE INDEX idx_handles_journalist ON verified_handles(lower(trim(name)), ifnull(lower(trim(publication)), '')) WHERE entity_type = 'journalist';
 COMMIT;
