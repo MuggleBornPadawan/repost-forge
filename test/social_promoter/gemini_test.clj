@@ -23,7 +23,28 @@
       (is (str/includes? prompt "alice-smith-ai"))
       (is (str/includes? prompt "LESS THAN 140 CHARACTERS"))
       (is (str/includes? prompt "ZERO links in body"))
-      (is (str/includes? prompt "Via @techcrunch-media, reported by @alice-smith-ai")))))
+      (is (str/includes? prompt "Via @techcrunch-media, reported by @alice-smith-ai"))))
+
+  (testing "Channel-specific prompt builders"
+    (let [data {:url "https://news.ycombinator.com"
+                :title "Breakthrough in AI Memory"
+                :source-name "TechCrunch"
+                :source-handle "@techcrunch"
+                :source-linkedin "techcrunch-media"
+                :author-name "Alice Smith"
+                :author-handle "@alicesmith"
+                :author-linkedin "alice-smith-ai"
+                :text "Researchers have uncovered a novel way to reduce LLM memory footprint."}
+          li-prompt (gemini/build-linkedin-prompt data)
+          tw-prompt (gemini/build-twitter-prompt data)
+          wa-prompt (gemini/build-whatsapp-prompt data)
+          vis-prompt (gemini/build-visual-prompt data)]
+      (is (str/includes? li-prompt "comment_driver"))
+      (is (str/includes? li-prompt "save_driver"))
+      (is (str/includes? tw-prompt "twitter"))
+      (is (str/includes? tw-prompt "thread"))
+      (is (str/includes? wa-prompt "whatsapp_status"))
+      (is (str/includes? vis-prompt "image_prompt")))))
 
 (deftest test-strict-140-char-enforcement
   (testing "enforce-max-len strictly limits strings to <= 140 chars at word boundary"

@@ -163,6 +163,63 @@
                     [:p (.getMessage e)]
                     [:p.subtext "Tip: Ensure GEMINI_API_KEY is available via pass or entered in the header override box."]]))))))
 
+(defn handle-regenerate-channel
+  [channel req]
+  (let [params (get-params req)
+        id (some-> (:id params) parse-long)
+        existing (when id (db/get-promotion default-db-path id))
+        raw-url (str/trim (or (:url params) (:url existing) ""))
+        canon-url (or (not-empty (:canonical-url params)) (:canonical_url existing) (scraper/normalize-url raw-url))
+        article-data {:url raw-url
+                      :canonical-url canon-url
+                      :title (str/trim (or (:title params) (:title existing) "Untitled News Article"))
+                      :source-name (str/trim (or (:source-name params) (:source_name existing) "Source"))
+                      :source-handle (str/trim (or (:source-handle params) (:source_handle existing) ""))
+                      :source-linkedin (str/trim (or (:source-linkedin params) (:source_linkedin existing) ""))
+                      :author-name (str/trim (or (:author-name params) (:author_name existing) "Staff Reporter"))
+                      :author-handle (str/trim (or (:author-handle params) (:author_handle existing) ""))
+                      :author-linkedin (str/trim (or (:author-linkedin params) (:author_linkedin existing) ""))
+                      :text (str/trim (or (:text params) (:article_excerpt existing) ""))}
+        api-key (not-empty (:api-key params))]
+    (try
+      (if (= channel :visual)
+        (let [content (gemini/generate-channel-content! api-key :visual article-data)
+              prompt (:image_prompt content)
+              img-path (gemini/generate-image! api-key prompt images-dir)]
+          (when id
+            (db/update-promotion-image! default-db-path id prompt img-path))
+          (let [updated (assoc (or existing article-data)
+                               :id id
+                               :image_prompt prompt
+                               :image-prompt prompt
+                               :image_path img-path
+                               :image-path img-path)]
+            (response (h/html (views/visual-section-component updated)))))
+        ;; Text channels (:linkedin, :twitter, :whatsapp)
+        (let [new-slice (gemini/generate-channel-content! api-key channel article-data)
+              old-content (or (:content existing) {})
+              merged-content (case channel
+                               :linkedin (assoc old-content
+                                                :linkedin (:linkedin new-slice)
+                                                :first_comment (:first_comment new-slice))
+                               :twitter (assoc old-content :twitter (:twitter new-slice))
+                               :whatsapp (assoc old-content :whatsapp_status (:whatsapp_status new-slice)))]
+          (when id
+            (db/update-promotion-content-json! default-db-path id merged-content))
+          (let [updated (assoc (or existing article-data)
+                               :id id
+                               :content merged-content)]
+            (case channel
+              :linkedin (response (h/html (views/linkedin-section-component updated)))
+              :twitter (response (h/html (views/twitter-section-component updated)))
+              :whatsapp (response (h/html (views/whatsapp-section-component updated)))))))
+      (catch Exception e
+        (response 500
+                  (h/html
+                   [:div.alert.alert-error
+                    [:h4 (str "Regeneration Error (" (name channel) ")")]
+                    [:p (.getMessage e)]]))))))
+
 (defn handle-get-promotion
   [id-str]
   (if-let [id (parse-long id-str)]
@@ -356,6 +413,19 @@
       ;; Generate content
       (and (= method :post) (= uri "/generate"))
       (handle-generate req)
+
+      ;; Channel-specific regeneration
+      (and (= method :post) (= uri "/regenerate/visual"))
+      (handle-regenerate-channel :visual req)
+
+      (and (= method :post) (= uri "/regenerate/linkedin"))
+      (handle-regenerate-channel :linkedin req)
+
+      (and (= method :post) (= uri "/regenerate/twitter"))
+      (handle-regenerate-channel :twitter req)
+
+      (and (= method :post) (= uri "/regenerate/whatsapp"))
+      (handle-regenerate-channel :whatsapp req)
 
       ;; Get promotion by id
       (and (= method :get) (re-find #"^/promotions/(\d+)$" uri))

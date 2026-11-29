@@ -83,6 +83,90 @@
      "  \"image_prompt\": \"Detailed editorial graphic prompt capturing the conceptual core of this news. Do not include text in image.\"\n"
      "}")))
 
+(defn build-linkedin-prompt
+  [{:keys [url title source-name source-linkedin author-name author-linkedin text]}]
+  (let [source-li (or (not-empty source-linkedin) (not-empty source-name) "Source Publication")
+        author-li (or (not-empty author-linkedin) (not-empty author-name) "Journalist")
+        clean-text (subs (or text "") 0 (min 3500 (count (or text ""))))]
+    (str
+     "You are an elite B2B and tech social media ghostwriter.\n"
+     "Analyze this news article and craft the 3 LinkedIn variations following the News-to-Thesis template.\n\n"
+     "ARTICLE DETAILS:\n"
+     "- Title: " title "\n"
+     "- Publication: " source-name " (" source-li ")\n"
+     "- Journalist: " author-name " (" author-li ")\n"
+     "- URL: " url "\n"
+     "- Content Excerpt:\n" clean-text "\n\n"
+     prompt-guidelines "\n\n"
+     "REQUIREMENTS FOR OUTPUT:\n"
+     "Respond with ONLY valid JSON matching this schema:\n"
+     "{\n"
+     "  \"linkedin\": {\n"
+     "    \"comment_driver\": \"Full post following News-to-Thesis template. Credit line 'Via @" source-li ", reported by @" author-li "' right above debate trigger question. ZERO links in body.\",\n"
+     "    \"save_driver\": \"Full post formatted as quick reference/checklist. Credit line 'Via @" source-li ", reported by @" author-li "'. ZERO links in body.\",\n"
+     "    \"repost_driver\": \"Full concise post framed for peer reposting. Credit line 'Via @" source-li ", reported by @" author-li "'. ZERO links in body.\"\n"
+     "  },\n"
+     "  \"first_comment\": \"Source article: " url "\\nFull reporting by " author-li " on " source-li ".\"\n"
+     "}")))
+
+(defn build-twitter-prompt
+  [{:keys [title source-name source-handle author-name author-handle text]}]
+  (let [source-tw (or (not-empty source-handle) (not-empty source-name) "@source")
+        author-tw (or (not-empty author-handle) (not-empty author-name) "@author")
+        clean-text (subs (or text "") 0 (min 3500 (count (or text ""))))]
+    (str
+     "You are an elite tech Twitter (X) ghostwriter.\n"
+     "Craft a punchy single tweet and a 3-tweet mini-thread for this news piece.\n\n"
+     "ARTICLE DETAILS:\n"
+     "- Title: " title "\n"
+     "- Publication: " source-name " (" source-tw ")\n"
+     "- Journalist: " author-name " (" author-tw ")\n"
+     "- Content Excerpt:\n" clean-text "\n\n"
+     "CRITICAL LENGTH CONSTRAINTS (MANDATORY):\n"
+     "1. SINGLE TWEET: STRICTLY LESS THAN 140 CHARACTERS. Hook + takeaway + tags (" source-tw " " author-tw ") + prompt. NO links.\n"
+     "2. MINI-THREAD: EXACTLY 3 TWEETS, EACH STRICTLY LESS THAN 140 CHARACTERS.\n\n"
+     "Respond with ONLY valid JSON matching this schema:\n"
+     "{\n"
+     "  \"twitter\": {\n"
+     "    \"single\": \"Single tweet strictly under 140 chars\",\n"
+     "    \"thread\": [\n"
+     "      \"Tweet 1 under 140 chars via " source-tw " by " author-tw "\",\n"
+     "      \"Tweet 2 under 140 chars with key takeaway\",\n"
+     "      \"Tweet 3 under 140 chars with debate prompt + 'Link in reply'\"\n"
+     "    ]\n"
+     "  }\n"
+     "}")))
+
+(defn build-whatsapp-prompt
+  [{:keys [title source-name source-handle text]}]
+  (let [source-tw (or (not-empty source-handle) (not-empty source-name) "Source")
+        clean-text (subs (or text "") 0 (min 3500 (count (or text ""))))]
+    (str
+     "Craft a WhatsApp Status news update for this piece.\n"
+     "- Title: " title "\n"
+     "- Publication: " source-name "\n"
+     "- Content Excerpt:\n" clean-text "\n\n"
+     "CRITICAL LENGTH CONSTRAINT: MUST BE STRICTLY LESS THAN 140 CHARACTERS TOTAL.\n"
+     "Punchline headline + 1 micro takeaway + credit via " source-tw ".\n\n"
+     "Respond with ONLY valid JSON matching this schema:\n"
+     "{\n"
+     "  \"whatsapp_status\": \"Status update strictly under 140 characters\"\n"
+     "}")))
+
+(defn build-visual-prompt
+  [{:keys [title source-name text]}]
+  (let [clean-text (subs (or text "") 0 (min 3500 (count (or text ""))))]
+    (str
+     "Create a detailed AI image generation prompt for this news piece:\n"
+     "- Title: " title "\n"
+     "- Publication: " source-name "\n"
+     "- Content Excerpt:\n" clean-text "\n\n"
+     "Describe a minimalist, modern editorial graphic capturing the conceptual core of this news. Do not include text in the image.\n\n"
+     "Respond with ONLY valid JSON matching this schema:\n"
+     "{\n"
+     "  \"image_prompt\": \"Detailed image generation prompt\"\n"
+     "}")))
+
 (defn enforce-max-len
   "Guarantees that a string does not exceed max-len characters, trimming cleanly at word boundary if needed."
   [text max-len]
@@ -100,10 +184,37 @@
 (defn sanitize-content-lengths
   "Enforces strict 140 character limit on Twitter and WhatsApp status outputs."
   [content]
-  (-> content
-      (update-in [:twitter :single] #(enforce-max-len % 139))
-      (update-in [:twitter :thread] (fn [thread] (mapv #(enforce-max-len % 139) (or thread []))))
-      (update :whatsapp_status #(enforce-max-len % 139))))
+  (cond-> content
+    (get-in content [:twitter :single]) (update-in [:twitter :single] #(enforce-max-len % 139))
+    (get-in content [:twitter :thread]) (update-in [:twitter :thread] (fn [thread] (mapv #(enforce-max-len % 139) (or thread []))))
+    (:whatsapp_status content) (update :whatsapp_status #(enforce-max-len % 139))))
+
+(defn generate-channel-content!
+  "Calls Gemini API to generate content for a specific channel (:linkedin, :twitter, :whatsapp, :visual)."
+  [api-key channel article-data]
+  (let [key (or (get-api-key api-key)
+                (throw (ex-info "Missing Gemini API Key." {})))
+        prompt (case channel
+                 :linkedin (build-linkedin-prompt article-data)
+                 :twitter (build-twitter-prompt article-data)
+                 :whatsapp (build-whatsapp-prompt article-data)
+                 :visual (build-visual-prompt article-data)
+                 (throw (ex-info (str "Unknown channel: " channel) {:channel channel})))
+        url (str "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" key)
+        payload {:contents [{:parts [{:text prompt}]}]
+                 :generationConfig {:response_mime_type "application/json"
+                                    :temperature 0.7}}
+        resp (http/post url {:headers {"Content-Type" "application/json"}
+                             :body (json/generate-string payload)})]
+    (when-not (= 200 (:status resp))
+      (throw (ex-info (str "Gemini API error (" (:status resp) "): " (:body resp))
+                      {:status (:status resp) :body (:body resp)})))
+    (let [body (json/parse-string (:body resp) true)
+          raw-text (get-in body [:candidates 0 :content :parts 0 :text])]
+      (if (str/blank? raw-text)
+        (throw (ex-info "Empty response from Gemini API" {:body body}))
+        (let [parsed (json/parse-string raw-text true)]
+          (sanitize-content-lengths parsed))))))
 
 (defn generate-social-content!
   "Calls Gemini API to generate the full promotion bundle, and enforces < 140 char constraints."

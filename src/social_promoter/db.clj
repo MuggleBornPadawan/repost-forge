@@ -243,3 +243,20 @@ SELECT last_insert_rowid() AS id;
   (let [sql (str "DELETE FROM promotions WHERE id = " (int id) ";")]
     (exec-raw! db-path sql)
     true))
+
+(defn update-promotion-content-json!
+  "Updates the content_json column for an existing promotion."
+  [db-path id content-map]
+  (when (and id (pos? (long id)))
+    (let [content-str (if (string? content-map) content-map (json/generate-string content-map))
+          sql (str "UPDATE promotions SET content_json = " (sql-escape content-str) ", created_at = CURRENT_TIMESTAMP WHERE id = " (int id) ";")]
+      (exec-raw! db-path sql)
+      true)))
+
+(defn update-promotion-image!
+  "Updates image_prompt and image_path for an existing promotion."
+  [db-path id image-prompt image-path]
+  (when (and id (pos? (long id)))
+    (let [sql (str "UPDATE promotions SET image_prompt = " (sql-escape image-prompt) ", image_path = " (sql-escape image-path) ", created_at = CURRENT_TIMESTAMP WHERE id = " (int id) ";")]
+      (exec-raw! db-path sql)
+      true)))

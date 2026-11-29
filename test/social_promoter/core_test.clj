@@ -3,7 +3,8 @@
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [social-promoter.core :as core]
-            [social-promoter.db :as db]))
+            [social-promoter.db :as db]
+            [social-promoter.gemini :as gemini]))
 
 (deftest test-get-params
   (testing "Parses query string and body params"
@@ -70,12 +71,61 @@
               (is (str/includes? (:body open-resp) "Jane Smith"))
               (is (str/includes? (:body open-resp) "platform-filter-bar"))
               (is (str/includes? (:body open-resp) "form-accordion"))
-              (is (str/includes? (:body open-resp) "Copy LinkedIn (Post + 1st Comment)")))
+              (is (str/includes? (:body open-resp) "Copy LinkedIn Bundle")))
 
             ;; 5. DELETE /promotions/:id
             (let [del-resp (core/app {:request-method :delete :uri (str "/promotions/" promo-id)})]
               (is (= 200 (:status del-resp)))
               (is (nil? (db/get-promotion test-db promo-id))))))
+        (finally
+          (fs/delete-if-exists test-db)))))
+
+  (testing "Channel-specific regeneration routes"
+    (let [test-db (str (fs/create-temp-file {:prefix "test-regen-" :suffix ".sqlite"}))]
+      (try
+        (db/init-db! test-db)
+        (with-redefs [core/default-db-path test-db
+                      gemini/generate-channel-content! (fn [_ channel _]
+                                                         (case channel
+                                                           :linkedin {:linkedin {:comment_driver "New regenerated stance."}
+                                                                      :first_comment "Source: https://example.com/regen"}
+                                                           :twitter {:twitter {:single "Regenerated tweet under 140 chars."
+                                                                               :thread ["T1" "T2" "T3"]}}
+                                                           :whatsapp {:whatsapp_status "Regenerated WhatsApp status."}
+                                                           :visual {:image_prompt "Regenerated image prompt."}))]
+          (let [promo-id (db/save-promotion! test-db {:url "https://example.com/regen"
+                                                      :title "Original Title"
+                                                      :source-name "RegenPub"
+                                                      :author-name "RegenAuthor"
+                                                      :content-json {:linkedin {:comment_driver "Old stance"}}})]
+            ;; 1. Regenerate LinkedIn
+            (let [resp (core/app {:request-method :post
+                                  :uri "/regenerate/linkedin"
+                                  :body (str "id=" promo-id)})]
+              (is (= 200 (:status resp)))
+              (is (str/includes? (:body resp) "linkedin-section"))
+              (is (str/includes? (:body resp) "New regenerated stance.")))
+
+            ;; 2. Regenerate Twitter
+            (let [resp (core/app {:request-method :post
+                                  :uri "/regenerate/twitter"
+                                  :body (str "id=" promo-id)})]
+              (is (= 200 (:status resp)))
+              (is (str/includes? (:body resp) "twitter-section"))
+              (is (str/includes? (:body resp) "Regenerated tweet under 140 chars.")))
+
+            ;; 3. Regenerate WhatsApp
+            (let [resp (core/app {:request-method :post
+                                  :uri "/regenerate/whatsapp"
+                                  :body (str "id=" promo-id)})]
+              (is (= 200 (:status resp)))
+              (is (str/includes? (:body resp) "whatsapp-section"))
+              (is (str/includes? (:body resp) "Regenerated WhatsApp status.")))
+
+            ;; Verify DB was updated in-place
+            (let [updated (db/get-promotion test-db promo-id)]
+              (is (= "New regenerated stance." (get-in updated [:content :linkedin :comment_driver])))
+              (is (= "Regenerated tweet under 140 chars." (get-in updated [:content :twitter :single]))))))
         (finally
           (fs/delete-if-exists test-db)))))
 
