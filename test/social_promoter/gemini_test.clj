@@ -68,3 +68,24 @@
 (deftest test-get-api-key-resolution
   (testing "Explicit override takes priority"
     (is (= "test-key-123" (gemini/get-api-key "test-key-123")))))
+
+(deftest test-model-configuration
+  (testing "Default model configuration"
+    (gemini/reset-models!)
+    (is (= "gemini-flash-latest" (gemini/get-model :content)))
+    (is (= "gemini-flash-lite-latest" (gemini/get-model :handles)))
+    (is (= "imagen-3.0-generate-002" (gemini/get-model :vision)))
+    (let [cfg (gemini/get-model-config)]
+      (is (= "gemini-flash-latest" (:content cfg)))
+      (is (= "gemini-flash-lite-latest" (:handles cfg)))
+      (is (= "imagen-3.0-generate-002" (:vision cfg)))))
+
+  (testing "Runtime model overrides"
+    (try
+      (gemini/set-model! :content "gemini-3-flash-preview")
+      (gemini/set-model! :handles "gemini-2.5-flash-lite")
+      (is (= "gemini-3-flash-preview" (gemini/get-model :content)))
+      (is (= "gemini-2.5-flash-lite" (gemini/get-model :handles)))
+      (finally
+        (gemini/reset-models!)))
+    (is (= "gemini-flash-latest" (gemini/get-model :content)))))

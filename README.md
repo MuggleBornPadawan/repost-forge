@@ -2,7 +2,7 @@
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Stack](https://img.shields.io/badge/Stack-Babashka%20%7C%20HTMX%20%7C%20SQLite-black)](https://babashka.org)
-[![Tests](https://img.shields.io/badge/Tests-11%20suites%20%7C%20195%20passing-brightgreen)](test/)
+[![Tests](https://img.shields.io/badge/Tests-12%20suites%20%7C%20204%20passing-brightgreen)](test/)
 
 > **High-discovery, zero-click social news campaign generator.**  
 > Built with **Babashka**, **http-kit**, **Hiccup**, and **HTMX** on embedded **SQLite**.
@@ -62,7 +62,7 @@ Handles for journalists and publications are sourced and verified hierarchically
 - **Templating**: [Hiccup](https://github.com/weavejester/hiccup) HTML rendering.
 - **Interactivity**: [HTMX](https://htmx.org) for zero-framework server-driven UI swaps.
 - **Storage**: Local embedded [SQLite3](https://sqlite.org) (`data/social_promoter.sqlite`).
-- **LLM & Vision**: Google Gemini 2.5 Flash & Imagen 3.
+- **LLM & Vision**: Google Gemini (centrally configurable via `gemini-flash-latest`, `gemini-flash-lite-latest`) & Imagen 3.
 
 ---
 
@@ -78,11 +78,19 @@ git clone https://github.com/MuggleBornPadawan/repost-forge.git
 cd repost-forge
 ```
 
-### 2. Configure Gemini API Key
+### 2. Configure Gemini API Key & Models
 RepostForge discovers your Gemini API key automatically in the following order:
 1. `pass GEMINI_API_KEY` (via GNU `pass`)
 2. Environment variable: `export GEMINI_API_KEY="your-api-key"`
 3. Web UI header input box (persisted in your active browser session)
+
+**Model Stack Configuration (Optional)**:
+The model stack is centrally managed and configurable via environment variables:
+| Environment Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `GEMINI_MODEL` (or `GEMINI_CONTENT_MODEL`) | `gemini-flash-latest` | Content & bundle generation |
+| `GEMINI_HANDLES_MODEL` | `gemini-flash-lite-latest` | Ultra-fast journalist/outlet handle lookup |
+| `GEMINI_VISION_MODEL` | `imagen-3.0-generate-002` | Editorial graphic generation |
 
 ### 3. Run Web Application
 ```bash
@@ -101,7 +109,7 @@ bb test
 # or
 bb test-all
 ```
-Executes 11 comprehensive test suites (195 assertions) covering database migrations, deduplication, handle resolution, length sanitization, prompt construction, dump/restore, and revision time-travel.
+Executes 12 comprehensive test suites (204 assertions) covering database migrations, deduplication, handle resolution, length sanitization, prompt construction, model resolution, dump/restore, and revision time-travel.
 
 ### 5. Database Backup & Restore (Git-Friendly)
 Binary `.sqlite` databases are omitted from Git to avoid repo bloat and merge conflicts. RepostForge includes tasks for version-controlled, text-based SQL dumps:

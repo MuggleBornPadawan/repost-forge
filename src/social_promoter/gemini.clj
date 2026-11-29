@@ -20,6 +20,52 @@
          (when (and env-key (seq (str/trim env-key)))
            (str/trim env-key))))))
 
+(def default-model-config
+  {:content "gemini-flash-latest"
+   :handles "gemini-flash-lite-latest"
+   :vision  "imagen-3.0-generate-002"})
+
+(def ^:dynamic *model-overrides* (atom {}))
+
+(defn set-model!
+  "Overrides a model key (:content, :handles, :vision) in the active session."
+  [k model-name]
+  (swap! *model-overrides* assoc k model-name))
+
+(defn reset-models!
+  "Resets any runtime model overrides."
+  []
+  (reset! *model-overrides* {}))
+
+(defn get-model
+  "Resolves the active model for a task (:content, :handles, :vision).
+   Precedence:
+   1. Runtime override (*model-overrides*)
+   2. Environment variables:
+      - :content -> GEMINI_MODEL or GEMINI_CONTENT_MODEL
+      - :handles -> GEMINI_HANDLES_MODEL
+      - :vision  -> GEMINI_VISION_MODEL or IMAGEN_MODEL
+   3. default-model-config"
+  [k]
+  (or (get @*model-overrides* k)
+      (case k
+        :content (or (not-empty (System/getenv "GEMINI_MODEL"))
+                     (not-empty (System/getenv "GEMINI_CONTENT_MODEL"))
+                     (get default-model-config :content))
+        :handles (or (not-empty (System/getenv "GEMINI_HANDLES_MODEL"))
+                     (get default-model-config :handles))
+        :vision  (or (not-empty (System/getenv "GEMINI_VISION_MODEL"))
+                     (not-empty (System/getenv "IMAGEN_MODEL"))
+                     (get default-model-config :vision))
+        (get default-model-config k))))
+
+(defn get-model-config
+  "Returns the active model configuration map."
+  []
+  {:content (get-model :content)
+   :handles (get-model :handles)
+   :vision  (get-model :vision)})
+
 (def prompt-guidelines
   (str "Strict LinkedIn news repost guidelines:\n"
        "1. BREAK OUTBOUND LINK PENALTY: Never drop the article URL in the post body. Zero outbound links in body.\n"
@@ -200,7 +246,7 @@
                  :whatsapp (build-whatsapp-prompt article-data)
                  :visual (build-visual-prompt article-data)
                  (throw (ex-info (str "Unknown channel: " channel) {:channel channel})))
-        url (str "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" key)
+        url (str "https://generativelanguage.googleapis.com/v1beta/models/" (get-model :content) ":generateContent?key=" key)
         payload {:contents [{:parts [{:text prompt}]}]
                  :generationConfig {:response_mime_type "application/json"
                                     :temperature 0.7}}
@@ -222,7 +268,7 @@
   (let [key (or (get-api-key api-key)
                 (throw (ex-info "Missing Gemini API Key. Provide it in UI, via pass GEMINI_API_KEY, or set GEMINI_API_KEY environment variable." {})))
         prompt (build-generation-prompt article-data)
-        url (str "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" key)
+        url (str "https://generativelanguage.googleapis.com/v1beta/models/" (get-model :content) ":generateContent?key=" key)
         payload {:contents [{:parts [{:text prompt}]}]
                  :generationConfig {:response_mime_type "application/json"
                                     :temperature 0.7}}
@@ -247,7 +293,7 @@
         (let [prompt (str "Identify the official Twitter/X handle and LinkedIn profile name for journalist '" author-name
                           "' who writes for '" source-name "'. "
                           "Respond in JSON ONLY: {\"twitter\": \"@handle or null\", \"linkedin\": \"name or null\", \"confidence\": \"high|low|none\"}")
-              url (str "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" key)
+              url (str "https://generativelanguage.googleapis.com/v1beta/models/" (get-model :handles) ":generateContent?key=" key)
               payload {:contents [{:parts [{:text prompt}]}]
                        :generationConfig {:response_mime_type "application/json"
                                           :temperature 0.2}}
@@ -280,7 +326,7 @@
         key (get-api-key api-key)]
     (if (and key (not (str/blank? prompt)))
       (try
-        (let [url (str "https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=" key)
+        (let [url (str "https://generativelanguage.googleapis.com/v1beta/models/" (get-model :vision) ":predict?key=" key)
               payload {:instances [{:prompt prompt}]
                        :parameters {:sampleCount 1
                                     :aspectRatio "16:9"
