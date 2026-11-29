@@ -25,7 +25,52 @@
             (is (= 200 (:status resp)))
             (is (str/includes? (:body resp) "Social News Promoter"))
             (is (str/includes? (:body resp) "Journalists"))
-            (is (str/includes? (:body resp) "Publications"))))
+            (is (str/includes? (:body resp) "Publications"))
+            (is (str/includes? (:body resp) "History"))))
+        (finally
+          (fs/delete-if-exists test-db)))))
+
+  (testing "History tab and open-in-generator routing"
+    (let [test-db (str (fs/create-temp-file {:prefix "test-hist-" :suffix ".sqlite"}))]
+      (try
+        (db/init-db! test-db)
+        (with-redefs [core/default-db-path test-db]
+          ;; 1. GET /tabs/history when empty
+          (let [resp (core/app {:request-method :get :uri "/tabs/history"})]
+            (is (= 200 (:status resp)))
+            (is (str/includes? (:body resp) "Campaign History"))
+            (is (str/includes? (:body resp) "No campaigns generated yet")))
+
+          ;; 2. Save a promotion
+          (let [promo-id (db/save-promotion! test-db {:url "https://example.com/ai-breakthrough"
+                                                      :canonical-url "https://example.com/ai-breakthrough"
+                                                      :title "AI Breakthrough Announced"
+                                                      :source-name "TechDaily"
+                                                      :source-handle "@techdaily"
+                                                      :author-name "Jane Smith"
+                                                      :author-handle "@janesmith"
+                                                      :article-excerpt "Researchers announce huge leap."
+                                                      :content-json {:linkedin {:comment_driver "Debate stance: AI is evolving fast."}
+                                                                     :twitter {:single_tweet "Big AI news: @techdaily by @janesmith."}
+                                                                     :first_comment "Source: https://example.com/ai-breakthrough"}})
+                ;; 3. GET /tabs/history with items
+                hist-resp (core/app {:request-method :get :uri "/tabs/history"})]
+            (is (= 200 (:status hist-resp)))
+            (is (str/includes? (:body hist-resp) "AI Breakthrough Announced"))
+            (is (str/includes? (:body hist-resp) "TechDaily"))
+            (is (str/includes? (:body hist-resp) "Open in Generator ➔"))
+
+            ;; 4. GET /promotions/:id/open - restores campaign in Generator
+            (let [open-resp (core/app {:request-method :get :uri (str "/promotions/" promo-id "/open")})]
+              (is (= 200 (:status open-resp)))
+              (is (str/includes? (:body open-resp) "AI Breakthrough Announced"))
+              (is (str/includes? (:body open-resp) "Debate stance: AI is evolving fast."))
+              (is (str/includes? (:body open-resp) "Jane Smith")))
+
+            ;; 5. DELETE /promotions/:id
+            (let [del-resp (core/app {:request-method :delete :uri (str "/promotions/" promo-id)})]
+              (is (= 200 (:status del-resp)))
+              (is (nil? (db/get-promotion test-db promo-id))))))
         (finally
           (fs/delete-if-exists test-db)))))
 

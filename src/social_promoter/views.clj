@@ -80,7 +80,7 @@
       "Cancel"]]]])
 
 (defn nav-tabs-component
-  [{:keys [active-tab journalist-count publication-count]}]
+  [{:keys [active-tab history-count journalist-count publication-count]}]
   [:nav.app-tabs
    [:button.tab-btn
     {:class (if (= active-tab :generator) "active" "")
@@ -88,6 +88,14 @@
      :hx-target "#main-container"
      :hx-swap "outerHTML"}
     "⚡ Generator"]
+   [:button.tab-btn
+    {:class (if (= active-tab :history) "active" "")
+     :hx-get "/tabs/history"
+     :hx-target "#main-container"
+     :hx-swap "outerHTML"}
+    "📜 History"
+    (when (and history-count (pos? history-count))
+      [:span.badge.badge-tab (str history-count)])]
    [:button.tab-btn
     {:class (if (= active-tab :journalists) "active" "")
      :hx-get "/directory/journalists"
@@ -105,10 +113,71 @@
     (when (and publication-count (pos? publication-count))
       [:span.badge.badge-tab (str publication-count)])]])
 
+(defn history-row-component
+  [{:keys [id title url canonical_url source_name author_name image_path created_at]}]
+  [:tr {:id (str "history-row-" id)}
+   [:td {:style "width: 50px; text-align: center;"}
+    (if (and image_path (seq image_path))
+      [:img.history-thumb {:src image_path :alt "Thumbnail"}]
+      [:span.thumb-fallback "🎨"])]
+   [:td
+    [:div.entity-name-cell
+     [:strong.history-title-text (or title "Untitled Campaign")]
+     [:div.text-muted.text-sm
+      (or source_name "Source")
+      (when (seq author_name) (str " • " author_name))]]]
+   [:td
+    [:a.check-link {:href (or canonical_url url) :target "_blank" :rel "noopener noreferrer" :style "max-width: 250px; display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"}
+     (or canonical_url url)]]
+   [:td.text-muted.text-sm
+    (if created_at (subs (str created_at) 0 (min 16 (count (str created_at)))) "—")]
+   [:td.actions-cell
+    [:button.btn.btn-xs.btn-primary
+     {:hx-get (str "/promotions/" id "/open")
+      :hx-target "#main-container"
+      :hx-swap "outerHTML"}
+     "Open in Generator ➔"]
+    [:button.btn.btn-xs.btn-danger
+     {:hx-delete (str "/promotions/" id)
+      :hx-target (str "#history-row-" id)
+      :hx-swap "outerHTML"
+      :hx-confirm "Delete this generated campaign from history?"}
+     "×"]]])
+
+(defn history-view
+  [{:keys [items history-count journalist-count publication-count]}]
+  [:div#main-container.main-container.single-column
+   (nav-tabs-component {:active-tab :history
+                        :history-count history-count
+                        :journalist-count journalist-count
+                        :publication-count publication-count})
+
+   [:div.directory-wrapper
+    [:div.card.directory-table-card
+     [:div.card-header
+      [:h3.card-title "Campaign History"]
+      [:p.card-subtext "All generated promotions stored in your local SQLite database. Click any campaign to restore it in the Generator."]]
+     [:div.table-responsive
+      [:table.data-table
+       [:thead
+        [:tr
+         [:th {:style "width: 50px;"} "Thumb"]
+         [:th "Article & Source"]
+         [:th "Canonical URL"]
+         [:th "Generated On"]
+         [:th "Actions"]]]
+       [:tbody#history-table-body
+        (if (seq items)
+          (for [item items]
+            (history-row-component item))
+          [:tr [:td {:colspan 5 :style "text-align: center; color: var(--text-muted); padding: 3rem;"}
+                "No campaigns generated yet. Use the Generator tab to create your first promotion!"]])]]]]]])
+
 (defn directory-view
-  [{:keys [entity-type items active-tab journalist-count publication-count]}]
+  [{:keys [entity-type items active-tab history-count journalist-count publication-count]}]
   [:div#main-container.main-container.single-column
    (nav-tabs-component {:active-tab active-tab
+                        :history-count history-count
                         :journalist-count journalist-count
                         :publication-count publication-count})
 
@@ -418,65 +487,57 @@
                    :content (or wa "Generating...")})]]]))
 
 (defn generator-workspace-component
-  [{:keys [history-items initial-form initial-results journalist-count publication-count]}]
-  [:div#main-container.main-container
+  [{:keys [history-count initial-form initial-results journalist-count publication-count]}]
+  [:div#main-container.main-container.single-column
    [:div.tabs-header-wrapper
     (nav-tabs-component {:active-tab :generator
+                         :history-count history-count
                          :journalist-count journalist-count
                          :publication-count publication-count})]
-   [:div.workspace-columns
-    ;; Left Column / Main Workspace
-    [:main.workspace
-     ;; URL Fetcher Card
-     [:div.card.fetcher-card
-      [:div.card-header
-       [:h2.section-heading "1. Input News Article"]
-       [:p.section-sub "Enter an article URL to auto-extract publication, author handles, and content:"]]
-      [:form.fetch-form
-       {:hx-post "/fetch-article"
-        :hx-include "#api-key-input"
-        :hx-target "#article-form-container"
-        :hx-indicator "#fetch-spinner"}
-       [:div.input-with-button
-        [:input.form-input
-         {:type "url"
-          :name "url"
-          :placeholder "https://arstechnica.com/science/2024/... or any news URL"
-          :required true}]
-        [:button.btn.btn-fetch {:type "submit"}
-         "Fetch Article ➔"]]
-       [:div#fetch-spinner.htmx-indicator "Extracting article metadata & handles..."]]
+   [:main.workspace {:style "width: 100%;"}
+    ;; URL Fetcher Card
+    [:div.card.fetcher-card
+     [:div.card-header
+      [:h2.section-heading "1. Input News Article"]
+      [:p.section-sub "Enter an article URL to auto-extract publication, author handles, and content:"]]
+     [:form.fetch-form
+      {:hx-post "/fetch-article"
+       :hx-include "#api-key-input"
+       :hx-target "#article-form-container"
+       :hx-indicator "#fetch-spinner"}
+      [:div.input-with-button
+       [:input.form-input
+        {:type "url"
+         :name "url"
+         :value (or (:url initial-form) "")
+         :placeholder "https://arstechnica.com/science/2024/... or any news URL"
+         :required true}]
+       [:button.btn.btn-fetch {:type "submit"}
+        "Fetch Article ➔"]]
+      [:div#fetch-spinner.htmx-indicator "Extracting article metadata & handles..."]]]
 
-     ;; Form Container
-     [:div#article-form-container
-      (article-form-component (or initial-form {}))]
+    ;; Form Container
+    [:div#article-form-container
+     (article-form-component (or initial-form {}))]
 
-     ;; Loading indicator for generation
-     [:div#loading-spinner.htmx-indicator.loading-banner
-      [:div.spinner]
-      [:div
-       [:strong "Generating Multi-Platform Variations & Visual..."]
-       [:p "Applying LinkedIn News-to-Thesis template, algorithmic triggers, and handle tagging..."]]]
+    ;; Loading indicator for generation
+    [:div#loading-spinner.htmx-indicator.loading-banner
+     [:div.spinner]
+     [:div
+      [:strong "Generating Multi-Platform Variations & Visual..."]
+      [:p "Applying LinkedIn News-to-Thesis template, algorithmic triggers, and handle tagging..."]]]
 
-     ;; Results Container
-     [:div#results-container
-      (if initial-results
-        (promotion-results-component initial-results)
-        [:div.placeholder-state
-         [:div.placeholder-icon "📰"]
-         [:h3 "No Promotions Generated Yet"]
-         [:p "Enter an article URL above, review the extracted journalist/publication handles, and click Generate."]])]]]
-
-    ;; Right Column / History Drawer
-    [:aside.history-sidebar
-     [:div.history-header
-      [:h3 "Saved Promotions"]
-      [:span.history-count (str (count history-items) " items")]]
-     [:div#history-list-wrapper
-      (history-list-component history-items)]]]])
+    ;; Results Container
+    [:div#results-container
+     (if initial-results
+       (promotion-results-component initial-results)
+       [:div.placeholder-state
+        [:div.placeholder-icon "📰"]
+        [:h3 "No Promotions Generated Yet"]
+        [:p "Enter an article URL above, review the extracted journalist/publication handles, and click Generate."]])]]])
 
 (defn page-layout
-  [{:keys [api-key-configured? history-items initial-form initial-results journalist-count publication-count]}]
+  [{:keys [api-key-configured? history-count initial-form initial-results journalist-count publication-count]}]
   (h/html
    [:html {:lang "en"}
     [:head
@@ -509,9 +570,9 @@
           "👁"]]]]
 
       ;; Main Workspace / Tabs Area
-      (generator-workspace-component {:history-items history-items
-                                      :initial-form initial-form
+      (generator-workspace-component {:initial-form initial-form
                                       :initial-results initial-results
+                                      :history-count history-count
                                       :journalist-count journalist-count
                                       :publication-count publication-count})
 

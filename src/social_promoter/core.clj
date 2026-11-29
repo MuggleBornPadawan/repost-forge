@@ -188,21 +188,60 @@
 (defn handle-directory-view
   [entity-type]
   (let [items (db/list-verified-handles default-db-path entity-type)
+        h-count (count (db/list-promotions default-db-path))
         j-count (count (db/list-verified-handles default-db-path "journalist"))
         p-count (count (db/list-verified-handles default-db-path "publication"))]
     (response (h/html (views/directory-view {:entity-type entity-type
                                             :items items
                                             :active-tab (if (= entity-type "journalist") :journalists :publications)
+                                            :history-count h-count
                                             :journalist-count j-count
                                             :publication-count p-count})))))
 
 (defn handle-generator-tab []
-  (let [history (db/list-promotions default-db-path)
+  (let [h-count (count (db/list-promotions default-db-path))
         j-count (count (db/list-verified-handles default-db-path "journalist"))
         p-count (count (db/list-verified-handles default-db-path "publication"))]
-    (response (h/html (views/generator-workspace-component {:history-items history
+    (response (h/html (views/generator-workspace-component {:history-count h-count
                                                             :journalist-count j-count
                                                             :publication-count p-count})))))
+
+(defn handle-history-tab []
+  (let [items (db/list-promotions default-db-path)
+        h-count (count items)
+        j-count (count (db/list-verified-handles default-db-path "journalist"))
+        p-count (count (db/list-verified-handles default-db-path "publication"))]
+    (response (h/html (views/history-view {:items items
+                                           :history-count h-count
+                                           :journalist-count j-count
+                                           :publication-count p-count})))))
+
+(defn handle-open-promotion
+  [id-str]
+  (if-let [id (parse-long id-str)]
+    (if-let [record (db/get-promotion default-db-path id)]
+      (let [initial-form {:url (:url record)
+                          :canonical-url (:canonical_url record)
+                          :title (:title record)
+                          :source-name (:source_name record)
+                          :source-handle (:source_handle record)
+                          :source-linkedin (:source_linkedin record)
+                          :source-verified-by "saved"
+                          :author-name (:author_name record)
+                          :author-handle (:author_handle record)
+                          :author-linkedin (:author_linkedin record)
+                          :author-verified-by "saved"
+                          :text (:article_excerpt record)}
+            h-count (count (db/list-promotions default-db-path))
+            j-count (count (db/list-verified-handles default-db-path "journalist"))
+            p-count (count (db/list-verified-handles default-db-path "publication"))]
+        (response (h/html (views/generator-workspace-component {:initial-form initial-form
+                                                                :initial-results record
+                                                                :history-count h-count
+                                                                :journalist-count j-count
+                                                                :publication-count p-count}))))
+      (not-found-response))
+    (not-found-response)))
 
 (defn handle-save-directory-handle
   [req]
@@ -263,17 +302,26 @@
       ;; Home
       (and (= method :get) (= uri "/"))
       (let [api-key? (boolean (gemini/get-api-key))
-            history (db/list-promotions default-db-path)
+            h-count (count (db/list-promotions default-db-path))
             j-count (count (db/list-verified-handles default-db-path "journalist"))
             p-count (count (db/list-verified-handles default-db-path "publication"))]
         (response (views/page-layout {:api-key-configured? api-key?
-                                      :history-items history
+                                      :history-count h-count
                                       :journalist-count j-count
                                       :publication-count p-count})))
 
       ;; Generator Tab
       (and (= method :get) (= uri "/tabs/generator"))
       (handle-generator-tab)
+
+      ;; History Tab
+      (and (= method :get) (= uri "/tabs/history"))
+      (handle-history-tab)
+
+      ;; Open promotion in Generator Tab
+      (and (= method :get) (re-find #"^/promotions/(\d+)/open$" uri))
+      (let [[_ id] (re-find #"^/promotions/(\d+)/open$" uri)]
+        (handle-open-promotion id))
 
       ;; Directory Views (Journalists / Publications)
       (and (= method :get) (= uri "/directory/journalists"))
@@ -310,12 +358,14 @@
       (handle-generate req)
 
       ;; Get promotion by id
-      (and (= method :get) (str/starts-with? uri "/promotions/"))
-      (handle-get-promotion (subs uri (count "/promotions/")))
+      (and (= method :get) (re-find #"^/promotions/(\d+)$" uri))
+      (let [[_ id] (re-find #"^/promotions/(\d+)$" uri)]
+        (handle-get-promotion id))
 
       ;; Delete promotion
-      (and (= method :delete) (str/starts-with? uri "/promotions/"))
-      (handle-delete-promotion (subs uri (count "/promotions/")))
+      (and (= method :delete) (re-find #"^/promotions/(\d+)$" uri))
+      (let [[_ id] (re-find #"^/promotions/(\d+)$" uri)]
+        (handle-delete-promotion id))
 
       ;; History list
       (and (= method :get) (= uri "/history"))
