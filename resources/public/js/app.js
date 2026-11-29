@@ -47,3 +47,86 @@ function fallbackCopy(text) {
   }
   document.body.removeChild(textarea);
 }
+
+function filterPlatform(platform, btn) {
+  // Update active pill button
+  if (btn && btn.parentElement) {
+    btn.parentElement.querySelectorAll('.filter-pill').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+  }
+
+  const resultsWrapper = document.querySelector('.results-wrapper');
+  if (!resultsWrapper) return;
+
+  const sections = resultsWrapper.querySelectorAll('[data-platform]');
+  sections.forEach(sec => {
+    const secPlatform = sec.getAttribute('data-platform');
+    if (platform === 'all' || secPlatform === platform) {
+      sec.style.display = '';
+    } else {
+      sec.style.display = 'none';
+    }
+  });
+
+  // Adjust platform-grid layout if children are hidden
+  const grid = resultsWrapper.querySelector('.platform-grid');
+  if (grid) {
+    const visibleChildren = Array.from(grid.querySelectorAll('[data-platform]')).filter(el => el.style.display !== 'none');
+    if (visibleChildren.length === 0) {
+      grid.style.display = 'none';
+    } else if (visibleChildren.length === 1) {
+      grid.style.display = 'block';
+    } else {
+      grid.style.display = 'grid';
+    }
+  }
+}
+
+function copyLinkedInBundle(postId, commentId, btn) {
+  const postEl = document.getElementById(postId);
+  const commentEl = document.getElementById(commentId);
+  if (!postEl || !commentEl) return;
+
+  const postText = (postEl.innerText || postEl.textContent || '').trim();
+  const commentText = (commentEl.innerText || commentEl.textContent || '').trim();
+
+  const bundle = `${postText}\n\n────────────────────────────\n💬 1ST COMMENT (Source Link):\n${commentText}`;
+
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(bundle).then(() => {
+      showToast('LinkedIn Post + 1st Comment copied!');
+      if (btn) {
+        const orig = btn.innerText;
+        btn.innerText = '✓ Copied Bundle!';
+        setTimeout(() => { btn.innerText = orig; }, 2000);
+      }
+    }).catch(() => fallbackCopy(bundle));
+  } else {
+    fallbackCopy(bundle);
+  }
+}
+
+function copyTwitterThread(btn) {
+  const threadCards = document.querySelectorAll('pre[id^="tw-thread-"]');
+  if (!threadCards.length) return;
+
+  const tweets = Array.from(threadCards).map((el, i) => {
+    const text = (el.innerText || el.textContent || '').trim();
+    return `${i + 1}/3\n${text}`;
+  });
+
+  const fullThread = tweets.join('\n\n---\n\n');
+
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(fullThread).then(() => {
+      showToast('Full 3-tweet thread copied!');
+      if (btn) {
+        const orig = btn.innerText;
+        btn.innerText = '✓ Copied Thread!';
+        setTimeout(() => { btn.innerText = orig; }, 2000);
+      }
+    }).catch(() => fallbackCopy(fullThread));
+  } else {
+    fallbackCopy(fullThread);
+  }
+}

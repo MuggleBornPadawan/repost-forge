@@ -11,6 +11,17 @@
     "inferred" [:span.badge.badge-amber {:title "Heuristic fallback, please verify"} "⚠ Inferred"]
     [:span.badge "—"]))
 
+(defn extract-domain
+  [url-str]
+  (try
+    (let [uri (java.net.URI. (or url-str ""))
+          host (.getHost uri)]
+      (if (seq host)
+        (str/replace host #"^www\." "")
+        (or url-str "Source")))
+    (catch Exception _
+      (or url-str "Source"))))
+
 (defn test-link
   [url label]
   (when (seq url)
@@ -127,8 +138,10 @@
       (or source_name "Source")
       (when (seq author_name) (str " • " author_name))]]]
    [:td
-    [:a.check-link {:href (or canonical_url url) :target "_blank" :rel "noopener noreferrer" :style "max-width: 250px; display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"}
-     (or canonical_url url)]]
+    (let [target-url (or canonical_url url)]
+      [:a.domain-pill {:href target-url :target "_blank" :rel "noopener noreferrer" :title target-url}
+       [:span.domain-name (extract-domain target-url)]
+       [:span.external-arrow " ↗"]])]
    [:td.text-muted.text-sm
     (if created_at (subs (str created_at) 0 (min 16 (count (str created_at)))) "—")]
    [:td.actions-cell
@@ -163,7 +176,7 @@
         [:tr
          [:th {:style "width: 50px;"} "Thumb"]
          [:th "Article & Source"]
-         [:th "Canonical URL"]
+         [:th "Source Link"]
          [:th "Generated On"]
          [:th "Actions"]]]
        [:tbody#history-table-body
@@ -340,11 +353,14 @@
       (test-link (when (seq author-name) (str "https://www.linkedin.com/search/results/all/?keywords=" (java.net.URLEncoder/encode (or author-linkedin author-name) "UTF-8"))) "LinkedIn")]
      [:input#input-author-linkedin.form-input {:type "text" :name "author-linkedin" :value (or author-linkedin "") :placeholder "e.g. Trisha Mukherjee"}]]]
 
-   [:div.form-group
-    [:label {:for "input-text"} "Article Text / Excerpt"]
-    [:textarea#input-text.form-textarea
-     {:name "text" :rows "5" :placeholder "Key paragraphs or full text of the article..."}
-     (or text "")]]
+   [:details.form-accordion
+    [:summary.accordion-summary
+     [:span.summary-title "📄 Raw Article Excerpt (Optional)"]
+     [:span.summary-badge (if (seq text) (str (count (str/split (str/trim text) #"\s+")) " words") "Expand to edit")]]
+    [:div.accordion-content
+     [:textarea#input-text.form-textarea
+      {:name "text" :rows "4" :placeholder "Key paragraphs or full text of the article..."}
+      (or text "")]]]
 
    [:div.action-bar
     [:button.btn.btn-primary
@@ -375,10 +391,31 @@
        [:h3.results-title (str "Generated Campaign: " (or title "News Repost"))]
        [:p.results-subtitle "Tailored to algorithm triggers. Remember: never place links in the main post body!"]]
       (when id
-        [:span.saved-badge (str "✓ Saved to SQLite #" id)])]
+       [:span.saved-badge (str "✓ Saved to SQLite #" id)])]
+
+     ;; Platform Filter Bar & Quick Actions
+     [:div.platform-filter-bar
+      [:div.filter-pills
+       [:button.filter-pill.active {:type "button" :onclick "filterPlatform('all', this)"} "All Channels"]
+       [:button.filter-pill {:type "button" :onclick "filterPlatform('linkedin', this)"} "💼 LinkedIn"]
+       [:button.filter-pill {:type "button" :onclick "filterPlatform('twitter', this)"} "𝕏 Twitter (X)"]
+       [:button.filter-pill {:type "button" :onclick "filterPlatform('whatsapp', this)"} "💬 WhatsApp"]
+       [:button.filter-pill {:type "button" :onclick "filterPlatform('visual', this)"} "🎨 Visual"]]
+      [:div.bundle-actions
+       [:button.btn.btn-xs.btn-bundle
+        {:type "button"
+         :onclick "copyLinkedInBundle('li-comment', 'li-first-comment', this)"
+         :title "Copy Comment-Driver Post and First-Comment Link together"}
+        "📋 Copy LinkedIn (Post + 1st Comment)"]
+       (when (seq (get tw :thread []))
+         [:button.btn.btn-xs.btn-bundle
+          {:type "button"
+           :onclick "copyTwitterThread(this)"
+           :title "Copy all 3 thread tweets formatted"}
+          "📋 Copy Full Thread"])]]
 
      ;; Visual & Image Card
-     [:div.card.image-card
+     [:div.card.image-card {:data-platform "visual"}
       [:div.card-header
        [:h4.card-title "🎨 Relevant Image & Visual"]
        [:span.badge.badge-accent "Native Visual"]]
@@ -402,7 +439,7 @@
          (copy-button "image-prompt-text" "Copy Image Prompt")]]]]
 
      ;; LinkedIn Section
-     [:div.platform-section
+     [:div.platform-section {:data-platform "linkedin"}
       [:div.platform-header
        [:div.platform-icon.linkedin-icon "in"]
        [:div
@@ -435,9 +472,9 @@
                    :content (or fc (str "Source article: " url "\nFull reporting by " author-name " on " source-name "."))
                    :button-label "Copy 1st Comment"})]]
 
-     ;; Twitter & WhatsApp Grid
-     [:div.grid-2
-      [:div.platform-section
+     ;; Twitter & WhatsApp Container
+     [:div.platform-grid
+      [:div.platform-section {:data-platform "twitter"}
        [:div.platform-header
         [:div.platform-icon.twitter-icon "𝕏"]
         [:div
@@ -472,7 +509,7 @@
                    (copy-button (str "tw-thread-" idx) (str "Copy Tweet " (inc idx)))]]))
              [:pre.text-box "Generating thread..."])]])]
 
-      [:div.platform-section
+      [:div.platform-section {:data-platform "whatsapp"}
        [:div.platform-header
         [:div.platform-icon.whatsapp-icon "💬"]
         [:div

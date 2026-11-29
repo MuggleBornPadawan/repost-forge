@@ -58,6 +58,8 @@
             (is (= 200 (:status hist-resp)))
             (is (str/includes? (:body hist-resp) "AI Breakthrough Announced"))
             (is (str/includes? (:body hist-resp) "TechDaily"))
+            (is (str/includes? (:body hist-resp) "domain-pill"))
+            (is (str/includes? (:body hist-resp) "example.com"))
             (is (str/includes? (:body hist-resp) "Open in Generator ➔"))
 
             ;; 4. GET /promotions/:id/open - restores campaign in Generator
@@ -65,7 +67,10 @@
               (is (= 200 (:status open-resp)))
               (is (str/includes? (:body open-resp) "AI Breakthrough Announced"))
               (is (str/includes? (:body open-resp) "Debate stance: AI is evolving fast."))
-              (is (str/includes? (:body open-resp) "Jane Smith")))
+              (is (str/includes? (:body open-resp) "Jane Smith"))
+              (is (str/includes? (:body open-resp) "platform-filter-bar"))
+              (is (str/includes? (:body open-resp) "form-accordion"))
+              (is (str/includes? (:body open-resp) "Copy LinkedIn (Post + 1st Comment)")))
 
             ;; 5. DELETE /promotions/:id
             (let [del-resp (core/app {:request-method :delete :uri (str "/promotions/" promo-id)})]
