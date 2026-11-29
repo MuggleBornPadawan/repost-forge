@@ -1,5 +1,6 @@
 (ns social-promoter.scraper
   (:require [babashka.http-client :as http]
+            [cheshire.core :as json]
             [clojure.string :as str]))
 
 (defn decode-html-entities
@@ -17,6 +18,31 @@
         (str/replace #"\s+" " ")
         str/trim)))
 
+(defn extract-ld-json
+  "Extracts structured NewsArticle metadata from application/ld+json blocks."
+  [html]
+  (let [scripts (map second (re-seq #"(?is)<script[^>]+type=[\"']application/ld\+json[\"'][^>]*>(.*?)</script>" (or html "")))]
+    (first
+     (for [s scripts
+           :let [data (try (json/parse-string s true) (catch Exception _ nil))]
+           :when (map? data)
+           :let [author (:author data)
+                 author-name (cond
+                               (string? author) author
+                               (map? author) (:name author)
+                               (sequential? author) (let [first-item (first author)]
+                                                      (if (map? first-item)
+                                                        (:name first-item)
+                                                        (str first-item))))
+                 publisher (:publisher data)
+                 pub-name (cond
+                            (string? publisher) publisher
+                            (map? publisher) (:name publisher))]
+           :when (or (seq author-name) (seq pub-name))]
+       {:author-name (when (seq author-name) (decode-html-entities author-name))
+        :publisher-name (when (seq pub-name) (decode-html-entities pub-name))
+        :headline (when-let [h (:headline data)] (decode-html-entities h))}))))
+
 (defn extract-meta
   "Finds a meta tag by attribute key and value, extracting its content attribute."
   [html attr-key attr-val]
@@ -29,7 +55,8 @@
 
 (defn extract-title
   [html url]
-  (or (extract-meta html "property" "og:title")
+  (or (:headline (extract-ld-json html))
+      (extract-meta html "property" "og:title")
       (extract-meta html "name" "twitter:title")
       (when-let [m (re-find #"(?is)<title[^>]*>(.*?)</title>" html)]
         (decode-html-entities (second m)))
@@ -41,7 +68,8 @@
 
 (defn derive-source-name
   [html url]
-  (or (extract-meta html "property" "og:site_name")
+  (or (:publisher-name (extract-ld-json html))
+      (extract-meta html "property" "og:site_name")
       (extract-meta html "name" "application-name")
       (when (seq url)
         (try
@@ -54,12 +82,17 @@
 
 (defn extract-author
   [html]
-  (or (extract-meta html "name" "author")
+  (or (:author-name (extract-ld-json html))
+      (extract-meta html "name" "author")
       (extract-meta html "property" "article:author")
       (extract-meta html "name" "byl")
       (when-let [m (re-find #"(?is)<[^>]+rel=[\"']author[\"'][^>]*>(.*?)</[^>]+>" html)]
         (decode-html-entities (str/replace (second m) #"<[^>]+>" "")))
-      (when-let [m (re-find #"(?is)(?:by|reported by)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,3})" html)]
+      (when-let [m (re-find #"(?is)<(?:span|div|a)[^>]+class=[\"'][^\"']*(?:author|byline)[^\"']*[\"'][^>]*>(.*?)</(?:span|div|a)>" html)]
+        (let [cleaned (decode-html-entities (str/replace (second m) #"<[^>]+>" ""))]
+          (when (and (seq cleaned) (< (count cleaned) 60))
+            (str/replace cleaned #"(?i)^by\s+" ""))))
+      (when-let [m (re-find #"(?is)(?:by|reported by)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})(?:\s|,|\.|$)" html)]
         (decode-html-entities (second m)))
       "Staff Reporter"))
 

@@ -30,6 +30,29 @@
         (is (= "@glichfield" (:author-handle parsed)))
         (is (.contains (:text parsed) "1000-qubit coherent system"))))))
 
+(deftest test-ld-json-extraction
+  (let [sample-html "
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <script type=\"application/ld+json\">
+          {\"@type\":\"NewsArticle\",
+           \"headline\":\"India Wins Venice Biennale\",
+           \"author\":[{\"@type\":\"Person\",\"name\":\"Trisha Mukherjee\"}],
+           \"publisher\":{\"@type\":\"NewsMediaOrganization\",\"name\":\"The Indian Express\"}}
+        </script>
+      </head>
+      <body>
+        <p>A major milestone was achieved as India won the top award at the Venice Biennale.</p>
+      </body>
+    </html>"]
+    (testing "Extracts author and publisher from application/ld+json"
+      (let [parsed (scraper/parse-html sample-html "https://indianexpress.com/article/123")]
+        (is (= "India Wins Venice Biennale" (:title parsed)))
+        (is (= "Trisha Mukherjee" (:author-name parsed)))
+        (is (= "@trishamukherjee" (:author-handle parsed)))
+        (is (= "The Indian Express" (:source-name parsed)))))))
+
 (deftest test-fallback-handles
   (let [html-no-handles "<html><head><title>Some News</title></head><body><p>Article body long enough to qualify as text content here.</p></body></html>"]
     (let [parsed (scraper/parse-html html-no-handles "https://example.com/news/1")]
