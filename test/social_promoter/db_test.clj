@@ -79,7 +79,11 @@
                                               :verified-by "user_confirmed"})))
         (let [h (db/get-verified-handle temp-db "journalist" "Trisha Mukherjee")]
           (is (= "@Trisha_M" (:twitter_handle h)))
-          (is (= "user_confirmed" (:verified_by h)))))
+          (is (= "user_confirmed" (:verified_by h))))
+        ;; Multi-publication resolution: author writes for another publication
+        (let [h-other (db/get-verified-handle temp-db "journalist" "Trisha Mukherjee" "The Hindu")]
+          (is (some? h-other))
+          (is (= "@Trisha_M" (:twitter_handle h-other)))))
 
       (testing "Delete promotion"
         (let [items (db/list-promotions temp-db)

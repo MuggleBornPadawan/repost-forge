@@ -75,7 +75,8 @@ CREATE INDEX IF NOT EXISTS idx_handles_name ON verified_handles(entity_type, nam
     true))
 
 (defn get-verified-handle
-  "Finds a verified handle in the database for an entity."
+  "Finds a verified handle in the database for an entity.
+   For journalists, prioritizes publication-specific handles, then falls back to any known handle for that person."
   ([db-path entity-type name] (get-verified-handle db-path entity-type name nil))
   ([db-path entity-type name publication]
    (when (and name (seq (str/trim name)))
@@ -84,7 +85,7 @@ CREATE INDEX IF NOT EXISTS idx_handles_name ON verified_handles(entity_type, nam
                  (str "SELECT * FROM verified_handles
                        WHERE entity_type = " (sql-escape entity-type) "
                          AND lower(name) = " (sql-escape clean-name) "
-                         AND lower(publication) = " (sql-escape (str/lower-case (str/trim publication))) "
+                       ORDER BY (lower(ifnull(publication, '')) = " (sql-escape (str/lower-case (str/trim publication))) ") DESC, id DESC
                        LIMIT 1;")
                  (str "SELECT * FROM verified_handles
                        WHERE entity_type = " (sql-escape entity-type) "
