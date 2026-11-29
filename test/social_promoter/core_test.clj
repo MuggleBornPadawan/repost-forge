@@ -80,7 +80,7 @@
         (finally
           (fs/delete-if-exists test-db)))))
 
-  (testing "Channel-specific regeneration routes"
+  (testing "Channel-specific regeneration routes and revision tracking"
     (let [test-db (str (fs/create-temp-file {:prefix "test-regen-" :suffix ".sqlite"}))]
       (try
         (db/init-db! test-db)
@@ -122,10 +122,26 @@
               (is (str/includes? (:body resp) "whatsapp-section"))
               (is (str/includes? (:body resp) "Regenerated WhatsApp status.")))
 
-            ;; Verify DB was updated in-place
-            (let [updated (db/get-promotion test-db promo-id)]
-              (is (= "New regenerated stance." (get-in updated [:content :linkedin :comment_driver])))
-              (is (= "Regenerated tweet under 140 chars." (get-in updated [:content :twitter :single]))))))
+            ;; 4. Verify DB has created revisions
+            (let [revs (db/list-revisions test-db promo-id)]
+              (is (= 4 (count revs))))
+
+            ;; 5. Time travel to Rev 1 (Original snapshot)
+            (let [rev1-resp (core/app {:request-method :get
+                                       :uri (str "/promotions/" promo-id "/revisions/1")})]
+              (is (= 200 (:status rev1-resp)))
+              (is (str/includes? (:body rev1-resp) "Old stance"))
+              (is (str/includes? (:body rev1-resp) "revision-stepper-bar"))
+              (is (str/includes? (:body rev1-resp) "Viewing Historical Snapshot"))
+              (is (str/includes? (:body rev1-resp) "Restore as Current")))
+
+            ;; 6. Restore Rev 1 as active
+            (let [restore-resp (core/app {:request-method :post
+                                          :uri (str "/promotions/" promo-id "/revisions/1/restore")})]
+              (is (= 200 (:status restore-resp)))
+              (is (str/includes? (:body restore-resp) "Old stance"))
+              (let [active (db/get-promotion test-db promo-id)]
+                (is (= "Old stance" (get-in active [:content :linkedin :comment_driver])))))))
         (finally
           (fs/delete-if-exists test-db)))))
 

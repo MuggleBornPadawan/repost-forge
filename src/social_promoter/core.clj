@@ -138,15 +138,17 @@
                                 :image-prompt prompt
                                 :image-path img-path)
             new-id (db/save-promotion! default-db-path promo-record)
-            full-record (assoc promo-record
-                               :id new-id
-                               :content content
-                               :source_name (:source-name article-data)
-                               :source_handle (:source-handle article-data)
-                               :source_linkedin (:source-linkedin article-data)
-                               :author_name (:author-name article-data)
-                               :author_handle (:author-handle article-data)
-                               :author_linkedin (:author-linkedin article-data))
+            saved-record (db/get-promotion default-db-path new-id)
+            full-record (merge promo-record
+                               saved-record
+                               {:id new-id
+                                :content content
+                                :source_name (:source-name article-data)
+                                :source_handle (:source-handle article-data)
+                                :source_linkedin (:source-linkedin article-data)
+                                :author_name (:author-name article-data)
+                                :author_handle (:author-handle article-data)
+                                :author_linkedin (:author-linkedin article-data)})
             all-history (db/list-promotions default-db-path)]
         ;; Render results + out-of-band swap for history sidebar
         (response
@@ -205,7 +207,7 @@
                                :twitter (assoc old-content :twitter (:twitter new-slice))
                                :whatsapp (assoc old-content :whatsapp_status (:whatsapp_status new-slice)))]
           (when id
-            (db/update-promotion-content-json! default-db-path id merged-content))
+            (db/update-promotion-content-json! default-db-path id (name channel) merged-content))
           (let [updated (assoc (or existing article-data)
                                :id id
                                :content merged-content)]
@@ -219,6 +221,29 @@
                    [:div.alert.alert-error
                     [:h4 (str "Regeneration Error (" (name channel) ")")]
                     [:p (.getMessage e)]]))))))
+
+(defn handle-get-revision
+  [id-str rev-str]
+  (if-let [id (parse-long id-str)]
+    (if-let [rev-num (parse-long rev-str)]
+      (if-let [record (db/get-revision default-db-path id rev-num)]
+        (response (h/html (views/promotion-results-component record)))
+        (not-found-response))
+      (not-found-response))
+    (not-found-response)))
+
+(defn handle-restore-revision
+  [id-str rev-str]
+  (if-let [id (parse-long id-str)]
+    (if-let [rev-num (parse-long rev-str)]
+      (if-let [record (db/get-revision default-db-path id rev-num)]
+        (do
+          (db/create-revision! default-db-path id (str "restored_v" rev-num) (:content_json record) (:image_prompt record) (:image_path record))
+          (let [updated (db/get-promotion default-db-path id)]
+            (response (h/html (views/promotion-results-component updated)))))
+        (not-found-response))
+      (not-found-response))
+    (not-found-response)))
 
 (defn handle-get-promotion
   [id-str]
@@ -426,6 +451,15 @@
 
       (and (= method :post) (= uri "/regenerate/whatsapp"))
       (handle-regenerate-channel :whatsapp req)
+
+      ;; Revision management
+      (and (= method :get) (re-find #"^/promotions/(\d+)/revisions/(\d+)$" uri))
+      (let [[_ id rev-num] (re-find #"^/promotions/(\d+)/revisions/(\d+)$" uri)]
+        (handle-get-revision id rev-num))
+
+      (and (= method :post) (re-find #"^/promotions/(\d+)/revisions/(\d+)/restore$" uri))
+      (let [[_ id rev-num] (re-find #"^/promotions/(\d+)/revisions/(\d+)/restore$" uri)]
+        (handle-restore-revision id rev-num))
 
       ;; Get promotion by id
       (and (= method :get) (re-find #"^/promotions/(\d+)$" uri))

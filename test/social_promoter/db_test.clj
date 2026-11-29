@@ -56,6 +56,33 @@
             (is (= "AI Breakthrough Announced (Updated)" (:title fetched)))
             (is (= "Updated post..." (get-in fetched [:content :linkedin :comment_driver]))))))
 
+      (testing "Immutable revision history tracking"
+        (let [revs (db/list-revisions temp-db 1)]
+          (is (= 2 (count revs)))
+          (is (= 1 (:revision_num (first revs))))
+          (is (= 2 (:revision_num (second revs)))))
+        ;; Add revision 3 via channel update
+        (let [new-content {:linkedin {:comment_driver "Rev 3 Stance"}
+                           :twitter {:single "Rev 3 tweet"}}
+              rev-num (db/update-promotion-content-json! temp-db 1 "twitter" new-content)]
+          (is (= 3 rev-num))
+          (let [all-revs (db/list-revisions temp-db 1)]
+            (is (= 3 (count all-revs)))
+            (is (= "twitter" (:trigger_type (last all-revs)))))
+          ;; Fetch revision 1 snapshot specifically
+          (let [rev1 (db/get-revision temp-db 1 1)]
+            (is (= 1 (:revision_num rev1)))
+            (is (= "Check this out..." (get-in rev1 [:content :linkedin :comment_driver]))))
+          ;; Fetch revision 3 snapshot specifically
+          (let [rev3 (db/get-revision temp-db 1 3)]
+            (is (= 3 (:revision_num rev3)))
+            (is (= "Rev 3 Stance" (get-in rev3 [:content :linkedin :comment_driver]))))
+          ;; Switch active revision to 1
+          (db/set-active-revision! temp-db 1 1)
+          (let [active (db/get-promotion temp-db 1)]
+            (is (= 1 (:active_revision_num active)))
+            (is (= "Check this out..." (get-in active [:content :linkedin :comment_driver]))))))
+
       (testing "Verified handles directory saving and retrieval"
         (is (true? (db/save-verified-handle! temp-db
                                              {:entity-type "journalist"

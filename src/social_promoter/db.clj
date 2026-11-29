@@ -65,12 +65,26 @@ CREATE TABLE IF NOT EXISTS verified_handles (
   UNIQUE(entity_type, name, publication)
 );
 CREATE INDEX IF NOT EXISTS idx_handles_name ON verified_handles(entity_type, name);
+
+CREATE TABLE IF NOT EXISTS promotion_revisions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  promotion_id INTEGER NOT NULL REFERENCES promotions(id) ON DELETE CASCADE,
+  revision_num INTEGER NOT NULL,
+  trigger_type TEXT NOT NULL,
+  content_json TEXT NOT NULL,
+  image_prompt TEXT,
+  image_path TEXT,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(promotion_id, revision_num)
+);
+CREATE INDEX IF NOT EXISTS idx_revs_promo ON promotion_revisions(promotion_id, revision_num DESC);
 "]
     (exec-raw! db-path schema)
     ;; Migrations for existing tables
     (safe-alter-table! db-path "ALTER TABLE promotions ADD COLUMN canonical_url TEXT;")
     (safe-alter-table! db-path "ALTER TABLE promotions ADD COLUMN source_linkedin TEXT;")
     (safe-alter-table! db-path "ALTER TABLE promotions ADD COLUMN author_linkedin TEXT;")
+    (safe-alter-table! db-path "ALTER TABLE promotions ADD COLUMN active_revision_num INTEGER DEFAULT 1;")
     (safe-alter-table! db-path "CREATE UNIQUE INDEX IF NOT EXISTS idx_promotions_canonical_url ON promotions(canonical_url) WHERE canonical_url IS NOT NULL AND canonical_url != '';")
     true))
 
@@ -160,8 +174,96 @@ ON CONFLICT(entity_type, name, publication) DO UPDATE SET
       (when-let [row (first res)]
         (parse-promotion-record row)))))
 
+(defn list-revisions
+  "Lists all revisions for a promotion ordered by revision_num ASC."
+  [db-path promotion-id]
+  (when (and promotion-id (pos? (long promotion-id)))
+    (let [sql (str "SELECT id, promotion_id, revision_num, trigger_type, created_at
+                    FROM promotion_revisions
+                    WHERE promotion_id = " (int promotion-id) "
+                    ORDER BY revision_num ASC;")
+          rows (exec-raw! db-path sql)]
+      (or rows []))))
+
+(defn get-next-revision-num
+  [db-path promotion-id]
+  (let [sql (str "SELECT ifnull(max(revision_num), 0) + 1 AS next_rev FROM promotion_revisions WHERE promotion_id = " (int promotion-id) ";")
+        res (exec-raw! db-path sql)]
+    (or (:next_rev (first res)) 1)))
+
+(defn create-revision!
+  "Appends a new revision snapshot for a promotion and updates active_revision_num on the promotion."
+  [db-path promotion-id trigger-type content-json image-prompt image-path]
+  (when (and promotion-id (pos? (long promotion-id)))
+    (let [rev-num (get-next-revision-num db-path promotion-id)
+          content-str (if (string? content-json) content-json (json/generate-string content-json))
+          sql (str "
+INSERT INTO promotion_revisions (
+  promotion_id, revision_num, trigger_type, content_json, image_prompt, image_path
+) VALUES (
+  " (int promotion-id) ",
+  " (int rev-num) ",
+  " (sql-escape (or trigger-type "manual")) ",
+  " (sql-escape content-str) ",
+  " (sql-escape image-prompt) ",
+  " (sql-escape image-path) "
+);
+UPDATE promotions SET
+  content_json = " (sql-escape content-str) ",
+  image_prompt = " (sql-escape image-prompt) ",
+  image_path = " (sql-escape image-path) ",
+  active_revision_num = " (int rev-num) ",
+  created_at = CURRENT_TIMESTAMP
+WHERE id = " (int promotion-id) ";
+")]
+      (exec-raw! db-path sql)
+      rev-num)))
+
+(defn set-active-revision!
+  "Points the active_revision_num of a promotion to a given revision."
+  [db-path promotion-id revision-num]
+  (when (and promotion-id (pos? (long promotion-id)) revision-num)
+    (let [sql (str "UPDATE promotions SET active_revision_num = " (int revision-num) " WHERE id = " (int promotion-id) ";")]
+      (exec-raw! db-path sql)
+      true)))
+
+(defn get-revision
+  "Retrieves a promotion populated with the snapshot from a specific revision_num."
+  [db-path promotion-id revision-num]
+  (when (and promotion-id (pos? (long promotion-id)))
+    (let [sql (str "SELECT * FROM promotions WHERE id = " (int promotion-id) " LIMIT 1;")
+          res (exec-raw! db-path sql)]
+      (when-let [promo-raw (first res)]
+        (let [promo (parse-promotion-record promo-raw)
+              all-revs (list-revisions db-path promotion-id)
+              target-rev-num (or revision-num (:active_revision_num promo) 1)
+              rev-sql (str "SELECT * FROM promotion_revisions WHERE promotion_id = " (int promotion-id) " AND revision_num = " (int target-rev-num) " LIMIT 1;")
+              rev-res (first (exec-raw! db-path rev-sql))]
+          (if rev-res
+            (let [parsed-rev (parse-promotion-record rev-res)]
+              (assoc promo
+                     :revision_num (:revision_num rev-res)
+                     :trigger_type (:trigger_type rev-res)
+                     :content_json (:content_json rev-res)
+                     :content (:content parsed-rev)
+                     :image_prompt (:image_prompt rev-res)
+                     :image_path (:image_path rev-res)
+                     :revisions all-revs
+                     :active_revision_num (or (:active_revision_num promo) (:revision_num rev-res))))
+            (assoc promo
+                   :revision_num 1
+                   :trigger_type "initial"
+                   :revisions (or (seq all-revs) [{:revision_num 1 :trigger_type "initial" :created_at (:created_at promo)}])
+                   :active_revision_num 1)))))))
+
+(defn get-promotion
+  "Retrieves a single promotion by ID, populated with its active revision snapshot."
+  [db-path id]
+  (when (and id (pos? (long id)))
+    (get-revision db-path id nil)))
+
 (defn save-promotion!
-  "Inserts or updates a promotion record based on canonical URL deduplication."
+  "Inserts or updates a promotion record based on canonical URL deduplication, and records an immutable revision."
   [db-path {:keys [url canonical-url title source-name source-handle source-linkedin
                    author-name author-handle author-linkedin
                    article-excerpt content-json image-prompt image-path]}]
@@ -190,6 +292,7 @@ UPDATE promotions SET
 WHERE id = " (int existing-id) ";
 ")]
         (exec-raw! db-path sql)
+        (create-revision! db-path existing-id "all" content-str image-prompt (or image-path (:image_path existing)))
         existing-id)
       ;; Insert new promotion
       (let [sql (str "
@@ -214,8 +317,10 @@ INSERT INTO promotions (
 );
 SELECT last_insert_rowid() AS id;
 ")
-            res (exec-raw! db-path sql)]
-        (:id (first res))))))
+            res (exec-raw! db-path sql)
+            new-id (:id (first res))]
+        (create-revision! db-path new-id "initial" content-str image-prompt image-path)
+        new-id))))
 
 (defn list-promotions
   "Lists the most recent promotions."
@@ -223,19 +328,11 @@ SELECT last_insert_rowid() AS id;
   ([db-path limit]
    (let [sql (str "SELECT id, url, canonical_url, title, source_name, source_handle, source_linkedin, author_name, author_handle, author_linkedin,
                           substr(article_excerpt, 1, 150) AS excerpt_short,
-                          image_prompt, image_path, created_at
+                          image_prompt, image_path, created_at, active_revision_num
                    FROM promotions
                    ORDER BY id DESC LIMIT " (int limit) ";")
          rows (exec-raw! db-path sql)]
      (or rows []))))
-
-(defn get-promotion
-  "Retrieves a single promotion by ID."
-  [db-path id]
-  (let [sql (str "SELECT * FROM promotions WHERE id = " (int id) " LIMIT 1;")
-        res (exec-raw! db-path sql)]
-    (when-let [row (first res)]
-      (parse-promotion-record row))))
 
 (defn delete-promotion!
   "Deletes a promotion by ID."
@@ -245,18 +342,16 @@ SELECT last_insert_rowid() AS id;
     true))
 
 (defn update-promotion-content-json!
-  "Updates the content_json column for an existing promotion."
-  [db-path id content-map]
-  (when (and id (pos? (long id)))
-    (let [content-str (if (string? content-map) content-map (json/generate-string content-map))
-          sql (str "UPDATE promotions SET content_json = " (sql-escape content-str) ", created_at = CURRENT_TIMESTAMP WHERE id = " (int id) ";")]
-      (exec-raw! db-path sql)
-      true)))
+  "Appends a new revision snapshot for an updated content map."
+  ([db-path id content-map] (update-promotion-content-json! db-path id "manual" content-map))
+  ([db-path id trigger-type content-map]
+   (when (and id (pos? (long id)))
+     (let [promo (get-promotion db-path id)]
+       (create-revision! db-path id trigger-type content-map (:image_prompt promo) (:image_path promo))))))
 
 (defn update-promotion-image!
-  "Updates image_prompt and image_path for an existing promotion."
+  "Appends a new revision snapshot for an updated image prompt and path."
   [db-path id image-prompt image-path]
   (when (and id (pos? (long id)))
-    (let [sql (str "UPDATE promotions SET image_prompt = " (sql-escape image-prompt) ", image_path = " (sql-escape image-path) ", created_at = CURRENT_TIMESTAMP WHERE id = " (int id) ";")]
-      (exec-raw! db-path sql)
-      true)))
+    (let [promo (get-promotion db-path id)]
+      (create-revision! db-path id "visual" (:content_json promo) image-prompt image-path))))

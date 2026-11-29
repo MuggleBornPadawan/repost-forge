@@ -536,6 +536,41 @@
                  :subtext "Punchline headline + key insight + credit (<140 chars)"
                  :content (or wa "Generating...")})]))
 
+(defn revision-stepper-component
+  [rec]
+  (when-let [promo-id (:id rec)]
+    (let [revisions (or (:revisions rec) [])
+          current-rev (or (:revision_num rec) (:active_revision_num rec) 1)
+          latest-rev (if (seq revisions) (:revision_num (last revisions)) 1)
+          is-latest? (= current-rev latest-rev)]
+      (when (> (count revisions) 1)
+        [:div.revision-stepper-bar
+         [:div.stepper-left
+          [:span.rev-stepper-label "Revisions:"]
+          [:div.rev-pill-group
+           (for [{:keys [revision_num trigger_type]} revisions]
+             (let [active? (= revision_num current-rev)]
+               [:button.rev-pill
+                {:type "button"
+                 :class (if active? "active" "")
+                 :hx-get (str "/promotions/" promo-id "/revisions/" revision_num)
+                 :hx-target "#results-container"
+                 :hx-indicator "#loading-spinner"
+                 :title (str "Revision " revision_num " (Trigger: " (or trigger_type "update") ")")}
+                (str "v" revision_num)
+                (when trigger_type
+                  [:span.rev-trigger (str "·" (subs trigger_type 0 (min 3 (count trigger_type))))])]))]]
+         (when-not is-latest?
+           [:div.rev-rollback-box
+            [:span.historical-badge "Viewing Historical Snapshot"]
+            [:button.btn.btn-xs.btn-restore
+             {:type "button"
+              :hx-post (str "/promotions/" promo-id "/revisions/" current-rev "/restore")
+              :hx-target "#results-container"
+              :hx-indicator "#loading-spinner"
+              :title "Make this historical version the active current revision"}
+             "⤺ Restore as Current"]])]))))
+
 (defn promotion-results-component
   [rec]
   (let [id (:id rec)
@@ -547,8 +582,11 @@
       [:div
        [:h3.results-title (str "Generated Campaign: " (or title "News Repost"))]
        [:p.results-subtitle "Tailored to algorithm triggers. Remember: never place links in the main post body!"]]
-      (when id
-       [:span.saved-badge (str "✓ Saved to SQLite #" id)])]
+      [:div.header-badges-row
+       (when id
+         [:span.saved-badge (str "✓ Saved to SQLite #" id)])]]
+
+     (revision-stepper-component rec)
 
      ;; Platform Filter Bar & Quick Actions
      [:div.platform-filter-bar
