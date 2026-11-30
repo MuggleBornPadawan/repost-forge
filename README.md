@@ -2,7 +2,7 @@
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Stack](https://img.shields.io/badge/Stack-Babashka%20%7C%20HTMX%20%7C%20SQLite-black)](https://babashka.org)
-[![Tests](https://img.shields.io/badge/Tests-12%20tests%20%7C%20204%20passing-brightgreen)](test/)
+[![Tests](https://img.shields.io/badge/Tests-17%20tests%20%7C%20251%20passing-brightgreen)](test/)
 
 > **High-discovery, zero-click social news campaign generator.**  
 > Built with **Babashka**, **http-kit**, **Hiccup**, and **HTMX** on embedded **SQLite**.
@@ -45,12 +45,15 @@ Handles for journalists and publications are sourced and verified hierarchically
 - **Channel-Specific Regeneration**: Targeted `🔄 Regenerate` buttons on LinkedIn, Twitter, WhatsApp, or Visual headers update that channel in-place without overwriting content you already liked.
 - **1-Click Bundle Copy**: Copy post copy and first-comment link in a single formatted click (`📋 Copy LinkedIn Bundle`, `📋 Copy Full Thread`).
 
-### 6. Clean, Decluttered UI
+### 6. Clean, Decluttered UI & Previews
 - **Collapsible Excerpt**: Raw scraped article text is tucked inside an accordion (`📄 Raw Article Excerpt (Optional)`) to keep primary action buttons above the fold.
 - **Channel Filters**: Focus on a single platform (`All Channels`, `💼 LinkedIn`, `𝕏 Twitter (X)`, `💬 WhatsApp`, `🎨 Visual`).
+- **Authentic Social Previews**: Card-style platform mockups and connected Twitter threads with vertical timeline connector styling.
+- **Instant Client-Side Search**: Filter-as-you-type instant search across History, Journalists, and Publications directories.
+- **Settings Popover**: Dedicated settings popover modal (`⚙️ Settings`) for session API key management, keeping the header clean.
 - **Dedicated Tabs**:
   - `⚡ Generator`: Full-width generation workspace.
-  - `📜 History`: Compact line-item archive with thumbnail previews, domain chips (`domain.com ↗`), and instant restore.
+  - `📜 History`: Compact line-item archive with thumbnail previews, domain chips (`domain.com ↗`), instant search, and rollback.
   - `✍️ Journalists`: Searchable directory with publication beats and handles.
   - `📰 Publications`: Searchable directory of verified media outlets.
 
@@ -83,7 +86,7 @@ cd repost-forge
 RepostForge discovers your Gemini API key automatically in the following order:
 1. `pass GEMINI_API_KEY` (via GNU `pass`)
 2. Environment variable: `export GEMINI_API_KEY="your-api-key"`
-3. Web UI header input box (persisted in your active browser session)
+3. Web UI Settings popover modal (`⚙️ Settings`) (persisted in your active browser session)
 
 **Model Stack Configuration (Optional)**:
 The model stack is centrally managed and configurable via environment variables:
@@ -110,20 +113,23 @@ bb test
 # or
 bb test-all
 ```
-Executes 12 tests across 5 test suites (204 assertions) covering database migrations, deduplication, handle resolution, length sanitization, XML prompt construction, model resolution, dump/restore, and revision time-travel.
+Executes 17 tests across 5 test suites (251 assertions) covering database migrations, deduplication, handle resolution, length sanitization, XML prompt construction, model resolution, selective EDN seeds dump/restore with integrity checks, and revision time-travel.
 
-### 5. Database Backup & Restore (Git-Friendly)
-Binary `.sqlite` databases are omitted from Git to avoid repo bloat and merge conflicts. RepostForge includes tasks for version-controlled, text-based SQL dumps:
+### 5. Database Backup & Restore (Git-Friendly Selective EDN)
+Binary `.sqlite` databases are omitted from Git to avoid repo bloat and merge conflicts. RepostForge provides tasks to dump and restore application state via human-readable, line-by-line Clojure EDN seed files in `data/seeds/`:
+
+- **Pruned & Deduplicated**: Raw scraped article excerpts (`article_excerpt`) and duplicate draft revisions are pruned, preserving only curated handles and final active campaign copy.
+- **Atomic Restoration**: Restore verifies database health via `PRAGMA integrity_check;`, applies schema migrations, and safeguards existing databases with timestamped rollbacks in `data/backups/`.
 
 ```bash
-# Dump active SQLite database to data/backup.sql
+# Export selective EDN seeds to data/seeds/ (verified_handles.edn and promotions.edn)
 bb db:dump
 
-# Restore SQLite database from data/backup.sql (creates an automatic .bak backup)
+# Restore SQLite database from data/seeds/ (creates an automatic .bak and timestamped rollback)
 bb db:restore
 ```
 
-You can commit `data/backup.sql` directly to Git to synchronize handles and campaign history across machines.
+Commit `data/seeds/` directly to Git to synchronize handles and campaign copy across workstations with clean, line-by-line pull request diffs.
 
 ---
 
@@ -132,24 +138,35 @@ You can commit `data/backup.sql` directly to Git to synchronize handles and camp
 ```
 repost-forge/
 ├── bb.edn                           # Babashka project tasks and paths
-├── data/                            # Persistent SQLite database, SQL backup, and generated visuals
-│   ├── backup.sql                   # Text-based Git-friendly SQL database dump
+├── data/                            # Persistent SQLite database, EDN seeds, and generated visuals
+│   ├── seeds/                       # Version-controlled, human-readable EDN backup seeds
+│   │   ├── promotions.edn           # Pruned active campaigns and channel copy
+│   │   └── verified_handles.edn     # Curated journalist & publication handle directory
 │   ├── social_promoter.sqlite
 │   └── images/
 ├── resources/
 │   └── public/
-│       ├── css/app.css              # Custom dark-theme styling, badges, and grids
-│       └── js/app.js                # Toast notifications and channel filtering
+│       ├── css/                     # Modular dark-theme styling, badges, cards, and forms
+│       │   ├── app.css              # Entrypoint bundle stylesheet
+│       │   ├── base.css             # Theme tokens, typography, grid, layout
+│       │   ├── forms.css            # Buttons, inputs, modals, popovers
+│       │   └── previews.css         # Social card mockups and connected thread styles
+│       └── js/app.js                # Instant search, toasts, and channel filters
 ├── src/
 │   └── social_promoter/
 │       ├── core.clj                 # HTTP routes, request handlers, server entrypoint
-│       ├── db.clj                   # SQLite schema, handles directory, append-only revisions
+│       ├── db.clj                   # SQLite schema, handles directory, append-only revisions, EDN seeds
 │       ├── gemini.clj               # LLM prompts, 140-char sanitization, Imagen generation
 │       ├── scraper.clj              # Article fetching, LD+JSON parsing, URL normalization
-│       └── views.clj                # Hiccup HTML components and HTMX attributes
+│       ├── views.clj                # View orchestration and top-level pages
+│       └── views/                   # Modular UI components and sub-namespaces
+│           ├── common.clj           # Navigation, header, settings popover, footer
+│           ├── components.clj       # Handle chips, steppers, badges, action buttons
+│           ├── layout.clj           # HTML5 shell, asset inclusion, tab framing
+│           └── previews.clj         # Social post cards (LinkedIn, Twitter thread, WhatsApp)
 ├── test/
 │   ├── run_tests.clj                # Test runner
-│   └── social_promoter/             # 5 unit and integration test suites (12 tests, 204 assertions)
+│   └── social_promoter/             # 5 test suites (17 tests, 251 assertions)
 ├── LICENSE                          # GNU General Public License v3.0
 └── README.md
 ```

@@ -1,6 +1,9 @@
-# SQLite local storage
+# SQLite local storage & backups
 data/*.sqlite
 data/*.sqlite-*
+data/*.bak
+data/*.restore.tmp
+data/backups/
 data/images/*
 !data/images/.gitkeep
 
