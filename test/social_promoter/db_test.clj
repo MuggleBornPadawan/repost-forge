@@ -278,4 +278,35 @@
         (fs/delete-if-exists img-file-1)
         (fs/delete-if-exists img-file-2)))))
 
+(deftest test-init-db-is-non-destructive
+  (let [temp-db (str (fs/create-temp-file {:prefix "test-init-nondestructive-" :suffix ".sqlite"}))]
+    (try
+      ;; Set up legacy schema before unique constraints were added
+      (db/exec-raw! temp-db "
+CREATE TABLE verified_handles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  entity_type TEXT NOT NULL,
+  name TEXT NOT NULL,
+  domain TEXT,
+  publication TEXT,
+  twitter_handle TEXT,
+  linkedin_tag TEXT,
+  verified_by TEXT,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);")
+      ;; Insert two historical publication records with same name but different verification status
+      (db/exec-raw! temp-db "INSERT INTO verified_handles (id, entity_type, name, domain, publication, twitter_handle, linkedin_tag, verified_by) VALUES (10, 'publication', 'The Wire', '', '', '@thewire_first', 'The Wire', 'user_confirmed');")
+      (db/exec-raw! temp-db "INSERT INTO verified_handles (id, entity_type, name, domain, publication, twitter_handle, linkedin_tag, verified_by) VALUES (20, 'publication', 'The Wire', '', '', '@thewire_second', 'The Wire', 'ai');")
+      (let [before-count (count (db/exec-raw! temp-db "SELECT * FROM verified_handles;"))]
+        (is (= 2 before-count))
+        ;; Running init-db! must NOT run destructive bulk DELETE on startup
+        (db/init-db! temp-db)
+        (let [after-rows (db/exec-raw! temp-db "SELECT * FROM verified_handles ORDER BY id ASC;")]
+          (is (= 2 (count after-rows)) "init-db! must not delete records from verified_handles")
+          (is (= 10 (:id (first after-rows))) "Existing record ID 10 must not be deleted by init-db!")))
+      (finally
+        (fs/delete-if-exists temp-db)
+        (fs/delete-if-exists (str temp-db ".bak"))))))
+
+
 

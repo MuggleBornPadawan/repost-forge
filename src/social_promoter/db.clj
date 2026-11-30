@@ -90,23 +90,6 @@ CREATE INDEX IF NOT EXISTS idx_revs_promo ON promotion_revisions(promotion_id, r
     (safe-alter-table! db-path "CREATE UNIQUE INDEX IF NOT EXISTS idx_promotions_canonical_url ON promotions(canonical_url) WHERE canonical_url IS NOT NULL AND canonical_url != '';")
     (safe-alter-table! db-path "ALTER TABLE verified_handles ADD COLUMN domain TEXT;")
     (safe-alter-table! db-path "CREATE INDEX IF NOT EXISTS idx_handles_domain ON verified_handles(domain);")
-    ;; Deduplicate existing publication handles keeping highest id
-    (try
-      (exec-raw! db-path "DELETE FROM verified_handles
-                          WHERE id NOT IN (
-                            SELECT MAX(id)
-                            FROM verified_handles
-                            GROUP BY entity_type,
-                                     CASE WHEN entity_type = 'publication' AND domain IS NOT NULL AND domain != '' THEN domain
-                                          ELSE lower(trim(name)) END,
-                                     ifnull(lower(trim(publication)), '')
-                          );")
-      (catch Exception _ nil))
-    ;; Backfill domain for Indian Express if missing
-    (try
-      (exec-raw! db-path "UPDATE verified_handles SET domain = 'indianexpress.com'
-                          WHERE entity_type = 'publication' AND lower(name) LIKE '%indian express%' AND (domain IS NULL OR domain = '');")
-      (catch Exception _ nil))
     (safe-alter-table! db-path "CREATE UNIQUE INDEX IF NOT EXISTS idx_handles_pub_domain ON verified_handles(domain) WHERE entity_type = 'publication' AND domain IS NOT NULL AND domain != '';")
     (safe-alter-table! db-path "CREATE UNIQUE INDEX IF NOT EXISTS idx_handles_pub_name ON verified_handles(lower(trim(name))) WHERE entity_type = 'publication' AND (domain IS NULL OR domain = '');")
     (safe-alter-table! db-path "CREATE UNIQUE INDEX IF NOT EXISTS idx_handles_journalist ON verified_handles(lower(trim(name)), ifnull(lower(trim(publication)), '')) WHERE entity_type = 'journalist';")
