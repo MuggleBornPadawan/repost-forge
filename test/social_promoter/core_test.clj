@@ -2,9 +2,11 @@
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
+            [hiccup.core :as h]
             [social-promoter.core :as core]
             [social-promoter.db :as db]
-            [social-promoter.gemini :as gemini]))
+            [social-promoter.gemini :as gemini]
+            [social-promoter.views :as views]))
 
 (deftest test-get-params
   (testing "Parses query string and body params"
@@ -191,3 +193,23 @@
     (let [resp (core/app {:request-method :get :uri "/js/app.js"})]
       (is (= 200 (:status resp)))
       (is (str/includes? (:body resp) "copyTextFrom")))))
+
+(deftest test-progressive-article-form
+  (testing "Empty form displays zero-state prompt and declutters empty inputs"
+    (let [html-empty (h/html (views/article-form-component {}))]
+      (is (str/includes? html-empty "zero-state-banner"))
+      (is (str/includes? html-empty "Ready to Forge Campaign"))
+      (is (not (str/includes? html-empty "metadata-summary-card")))))
+
+  (testing "Loaded form displays metadata summary card and collapsible editor"
+    (let [html-loaded (h/html (views/article-form-component
+                               {:title "Sample News"
+                                :url "https://example.com/news"
+                                :source-name "Tech Daily"
+                                :author-name "Jane Doe"}))]
+      (is (str/includes? html-loaded "metadata-summary-card"))
+      (is (str/includes? html-loaded "Sample News"))
+      (is (str/includes? html-loaded "Tech Daily"))
+      (is (str/includes? html-loaded "Jane Doe"))
+      (is (str/includes? html-loaded "metadata-editor-drawer"))
+      (is (str/includes? html-loaded "input-title")))))

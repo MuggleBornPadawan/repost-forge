@@ -137,71 +137,109 @@
 (defn article-form-component
   [{:keys [url canonical-url title source-name source-handle source-linkedin source-verified-by
            author-name author-handle author-linkedin author-verified-by text error]}]
-  [:div#article-form-wrapper
-   (when error
-     [:div.alert.alert-error
-      [:strong "Note: "] error])
+  (let [has-metadata? (boolean (or (seq title) (seq url)))]
+    [:div#article-form-wrapper
+     (when error
+       [:div.alert.alert-error
+        [:strong "Note: "] error])
 
-   [:input {:type "hidden" :name "canonical-url" :value (or canonical-url url "")}]
+     (if-not has-metadata?
+       ;; Clean zero-state prompt when no article URL has been fetched yet
+       [:div.zero-state-banner
+        [:div.zero-state-icon "⚡"]
+        [:div.zero-state-content
+         [:h4 "Ready to Forge Campaign"]
+         [:p "Enter an article URL above to auto-extract publication handles, journalist credentials, and verified article excerpts."]]]
 
-   [:div.grid-2
-    [:div.form-group
-     [:label {:for "input-title"} "Article Title"]
-     [:input#input-title.form-input {:type "text" :name "title" :value (or title "") :placeholder "Title of the news piece"}]]
-    [:div.form-group
-     [:label {:for "input-url"} "Article URL (For First-Comment Link)"]
-     [:input#input-url.form-input {:type "url" :name "url" :value (or url "") :placeholder "https://..."}]
-     (when (and canonical-url (not= canonical-url url))
-       [:small.meta-info (str "Canonical: " canonical-url)])]]
+       ;; When article data is loaded:
+       [:div.metadata-loaded-container
+        ;; 1. Compact Editorial Summary Card
+        [:div.metadata-summary-card
+         [:div.summary-header
+          [:div.summary-title-col
+           [:h3.summary-article-title (or title "Untitled Article")]
+           [:div.summary-badges-row
+            (when (seq source-name)
+              [:span.summary-chip
+               [:strong source-name]
+               (common/verification-badge source-verified-by)])
+            (when (seq author-name)
+              [:span.summary-chip
+               [:span "By " (or author-name "Author")]
+               (common/verification-badge author-verified-by)])
+            (when (seq text)
+              [:span.summary-chip.chip-dim
+               (str (count (str/split (str/trim text) #"\s+")) " words")])]]
+          [:div.summary-actions
+           [:button.btn.btn-xs.btn-secondary.btn-toggle-edit
+            {:type "button"
+             :onclick "document.getElementById('metadata-editor-drawer').classList.toggle('open');"}
+            "✎ Edit Details"]]]]
 
-   [:div.grid-3
-    [:div.form-group
-     [:div.label-row
-      [:label {:for "input-source-name"} "News Publication"]
-      (common/verification-badge source-verified-by)]
-     [:input#input-source-name.form-input {:type "text" :name "source-name" :value (or source-name "") :placeholder "e.g. The Indian Express"}]]
-    [:div.form-group
-     [:div.label-row
-      [:label {:for "input-source-handle"} "Publication Twitter Handle"]
-      (common/test-link (when (seq source-handle) (str "https://x.com/" (str/replace source-handle #"^@" ""))) "X")]
-     [:input#input-source-handle.form-input {:type "text" :name "source-handle" :value (or source-handle "") :placeholder "e.g. @IndianExpress"}]]
-    [:div.form-group
-     [:div.label-row
-      [:label {:for "input-source-linkedin"} "Publication LinkedIn Tag"]
-      (common/test-link (when (seq source-name) (str "https://www.linkedin.com/search/results/all/?keywords=" (java.net.URLEncoder/encode (or source-linkedin source-name) "UTF-8"))) "LinkedIn")]
-     [:input#input-source-linkedin.form-input {:type "text" :name "source-linkedin" :value (or source-linkedin "") :placeholder "e.g. Indian Express"}]]]
+        ;; 2. Collapsible Full Editor Drawer (inputs stay in DOM for form submission)
+        [:div#metadata-editor-drawer.metadata-editor-drawer
+         [:div.drawer-content
+          [:input {:type "hidden" :name "canonical-url" :value (or canonical-url url "")}]
 
-   [:div.grid-3
-    [:div.form-group
-     [:div.label-row
-      [:label {:for "input-author-name"} "Journalist / Author"]
-      (common/verification-badge author-verified-by)]
-     [:input#input-author-name.form-input {:type "text" :name "author-name" :value (or author-name "") :placeholder "e.g. Trisha Mukherjee"}]]
-    [:div.form-group
-     [:div.label-row
-      [:label {:for "input-author-handle"} "Journalist Twitter Handle"]
-      (common/test-link (when (seq author-handle) (str "https://x.com/" (str/replace author-handle #"^@" ""))) "X")]
-     [:input#input-author-handle.form-input {:type "text" :name "author-handle" :value (or author-handle "") :placeholder "e.g. @Trisha_Mukherjee"}]]
-    [:div.form-group
-     [:div.label-row
-      [:label {:for "input-author-linkedin"} "Journalist LinkedIn Tag"]
-      (common/test-link (when (seq author-name) (str "https://www.linkedin.com/search/results/all/?keywords=" (java.net.URLEncoder/encode (or author-linkedin author-name) "UTF-8"))) "LinkedIn")]
-     [:input#input-author-linkedin.form-input {:type "text" :name "author-linkedin" :value (or author-linkedin "") :placeholder "e.g. Trisha Mukherjee"}]]]
+          [:div.grid-2
+           [:div.form-group
+            [:label {:for "input-title"} "Article Title"]
+            [:input#input-title.form-input {:type "text" :name "title" :value (or title "") :placeholder "Title of the news piece"}]]
+           [:div.form-group
+            [:label {:for "input-url"} "Article URL (For First-Comment Link)"]
+            [:input#input-url.form-input {:type "url" :name "url" :value (or url "") :placeholder "https://..."}]
+            (when (and canonical-url (not= canonical-url url))
+              [:small.meta-info (str "Canonical: " canonical-url)])]]
 
-   [:details.form-accordion
-    [:summary.accordion-summary
-     [:span.summary-title "📄 Raw Article Excerpt (Optional)"]
-     [:span.summary-badge (if (seq text) (str (count (str/split (str/trim text) #"\s+")) " words") "Expand to edit")]]
-    [:div.accordion-content
-     [:textarea#input-text.form-textarea
-      {:name "text" :rows "4" :placeholder "Key paragraphs or full text of the article..."}
-      (or text "")]]]
+          [:div.grid-3
+           [:div.form-group
+            [:div.label-row
+             [:label {:for "input-source-name"} "News Publication"]
+             (common/verification-badge source-verified-by)]
+            [:input#input-source-name.form-input {:type "text" :name "source-name" :value (or source-name "") :placeholder "e.g. The Indian Express"}]]
+           [:div.form-group
+            [:div.label-row
+             [:label {:for "input-source-handle"} "Publication Twitter Handle"]
+             (common/test-link (when (seq source-handle) (str "https://x.com/" (str/replace source-handle #"^@" ""))) "X")]
+            [:input#input-source-handle.form-input {:type "text" :name "source-handle" :value (or source-handle "") :placeholder "e.g. @IndianExpress"}]]
+           [:div.form-group
+            [:div.label-row
+             [:label {:for "input-source-linkedin"} "Publication LinkedIn Tag"]
+             (common/test-link (when (seq source-name) (str "https://www.linkedin.com/search/results/all/?keywords=" (java.net.URLEncoder/encode (or source-linkedin source-name) "UTF-8"))) "LinkedIn")]
+            [:input#input-source-linkedin.form-input {:type "text" :name "source-linkedin" :value (or source-linkedin "") :placeholder "e.g. Indian Express"}]]]
 
-   [:div.action-bar
-    [:button.btn.btn-primary
-     {:type "submit"
-      :hx-post "/generate"
-      :hx-include "#article-form-wrapper input, #article-form-wrapper textarea, #api-key-input"
-      :hx-target "#results-container"
-      :hx-indicator "#loading-spinner"}
-     "⚡ Generate Multi-Platform Promotions & Visual"]]])
+          [:div.grid-3
+           [:div.form-group
+            [:div.label-row
+             [:label {:for "input-author-name"} "Journalist / Author"]
+             (common/verification-badge author-verified-by)]
+            [:input#input-author-name.form-input {:type "text" :name "author-name" :value (or author-name "") :placeholder "e.g. Trisha Mukherjee"}]]
+           [:div.form-group
+            [:div.label-row
+             [:label {:for "input-author-handle"} "Journalist Twitter Handle"]
+             (common/test-link (when (seq author-handle) (str "https://x.com/" (str/replace author-handle #"^@" ""))) "X")]
+            [:input#input-author-handle.form-input {:type "text" :name "author-handle" :value (or author-handle "") :placeholder "e.g. @Trisha_Mukherjee"}]]
+           [:div.form-group
+            [:div.label-row
+             [:label {:for "input-author-linkedin"} "Journalist LinkedIn Tag"]
+             (common/test-link (when (seq author-name) (str "https://www.linkedin.com/search/results/all/?keywords=" (java.net.URLEncoder/encode (or author-linkedin author-name) "UTF-8"))) "LinkedIn")]
+            [:input#input-author-linkedin.form-input {:type "text" :name "author-linkedin" :value (or author-linkedin "") :placeholder "e.g. Trisha Mukherjee"}]]]
+
+          [:details.form-accordion
+           [:summary.accordion-summary
+            [:span.summary-title "📄 Raw Article Excerpt (Optional)"]
+            [:span.summary-badge (if (seq text) (str (count (str/split (str/trim text) #"\s+")) " words") "Expand to edit")]]
+           [:div.accordion-content
+            [:textarea#input-text.form-textarea
+             {:name "text" :rows "4" :placeholder "Key paragraphs or full text of the article..."}
+             (or text "")]]]]]
+
+        ;; 3. Prominent Action Bar directly below summary card
+        [:div.action-bar
+         [:button.btn.btn-primary
+          {:type "submit"
+           :hx-post "/generate"
+           :hx-include "#article-form-wrapper input, #article-form-wrapper textarea, #api-key-input"
+           :hx-target "#results-container"
+           :hx-indicator "#loading-spinner"}
+          "⚡ Generate Multi-Platform Promotions & Visual"]]])]))
