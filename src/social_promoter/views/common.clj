@@ -36,12 +36,12 @@
    [:span.btn-text (or label "Copy")]])
 
 (defn copy-card
-  [{:keys [id title badge content subtext button-label char-limit]}]
+  [{:keys [id title badge content subtext button-label char-limit platform author-name]}]
   (let [c-count (count (or content ""))
         limit-badge (when char-limit
                       [:span.badge {:class (if (<= c-count char-limit) "badge-success" "badge-danger")}
                        (str c-count " / " char-limit " chars")])]
-    [:div.card.content-card
+    [:div.card.content-card.social-post-card {:class (when platform (str "platform-" platform))}
      [:div.card-header
       [:div.title-row
        [:h4.card-title title]
@@ -50,6 +50,20 @@
         limit-badge]]
       (when subtext [:p.card-subtext subtext])]
      [:div.card-body
-      [:pre.text-box {:id id} content]]
+      [:div.post-simulation-header
+       [:div.sim-avatar {:class (or platform "default")}
+        (case platform
+          "linkedin" "in"
+          "twitter" "𝕏"
+          "whatsapp" "💬"
+          "👤")]
+       [:div.sim-author-meta
+        [:div.sim-author-name
+         [:strong (or author-name "Social Forge")]
+         (when (= platform "linkedin") [:span.sim-submeta " • 1st • Just now • 🌐"])
+         (when (= platform "twitter") [:span.sim-submeta " • Just now"])]
+        (when (= platform "linkedin")
+          [:div.sim-byline "Editorial Post • Zero-Click Playbook"])]]
+      [:pre.text-box.post-body {:id id} content]]
      [:div.card-footer
       (copy-button id (or button-label "Copy to Clipboard"))]]))

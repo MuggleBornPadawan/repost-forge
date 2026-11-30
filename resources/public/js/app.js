@@ -107,7 +107,7 @@ function copyLinkedInBundle(postId, commentId, btn) {
 }
 
 function copyTwitterThread(btn) {
-  const threadCards = document.querySelectorAll('pre[id^="tw-thread-"]');
+  const threadCards = document.querySelectorAll('[id^="tw-thread-"]');
   if (!threadCards.length) return;
 
   const tweets = Array.from(threadCards).map((el, i) => {

@@ -1,16 +1,186 @@
-/* Text Box */
+/* Text Box & Post Body */
 .text-box {
   background-color: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 0.75rem;
-  font-size: 0.85rem;
+  padding: 0.85rem;
+  font-size: 0.9rem;
+  line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
-  max-height: 250px;
+  max-height: 280px;
   overflow-y: auto;
-  font-family: inherit;
-  color: #e2e8f0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color: #f1f5f9;
+}
+
+/* Authentic Social Post Simulation */
+.social-post-card {
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.social-post-card:hover {
+  border-color: rgba(56, 189, 248, 0.4);
+}
+
+.post-simulation-header {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.sim-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: white;
+  flex-shrink: 0;
+}
+
+.sim-avatar.linkedin {
+  background: var(--linkedin-blue);
+}
+
+.sim-avatar.twitter {
+  background: var(--twitter-black);
+  border: 1px solid var(--border);
+}
+
+.sim-avatar.whatsapp {
+  background: var(--whatsapp-green);
+}
+
+.sim-avatar.default {
+  background: var(--border);
+}
+
+.sim-author-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.sim-author-name {
+  font-size: 0.88rem;
+  color: #f8fafc;
+}
+
+.sim-submeta {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-weight: normal;
+}
+
+.sim-byline {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-top: 0.1rem;
+}
+
+/* Connected Twitter Thread Styles */
+.thread-card .card-body {
+  padding-top: 1rem;
+}
+
+.thread-flow {
+  position: relative;
+}
+
+.thread-item {
+  position: relative;
+  padding-left: 2.25rem;
+  margin-bottom: 1.25rem;
+}
+
+.thread-vertical-line {
+  position: absolute;
+  left: 14px;
+  top: 32px;
+  bottom: -20px;
+  width: 2px;
+  background: linear-gradient(180deg, var(--primary) 0%, rgba(56, 189, 248, 0.2) 100%);
+  z-index: 1;
+}
+
+.thread-node {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--bg-card);
+  border: 2px solid var(--primary);
+  color: var(--primary);
+  font-size: 0.78rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.2);
+}
+
+.thread-bubble-card {
+  background: rgba(15, 23, 42, 0.5);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+}
+
+/* WhatsApp Phone-Frame Preview */
+.phone-status-frame {
+  background: #0b141a;
+  border: 1px solid rgba(37, 211, 102, 0.3);
+  border-radius: 8px;
+  padding: 1rem;
+}
+
+.phone-status-header {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin-bottom: 0.75rem;
+}
+
+.status-avatar-ring {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px solid var(--whatsapp-green);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--whatsapp-green);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.status-author-name {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #e9edef;
+}
+
+.status-time {
+  font-size: 0.7rem;
+  color: #8696a0;
+}
+
+.whatsapp-bubble {
+  background-color: #005c4b;
+  color: #e9edef;
+  border: none;
+  border-radius: 8px;
+  padding: 0.85rem 1rem;
+  font-size: 0.9rem;
 }
 
 /* Platform Section */
