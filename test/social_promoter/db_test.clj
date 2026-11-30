@@ -155,40 +155,46 @@
           (is (some? by-name))
           (is (= "indianexpress.com" (:domain by-name)))))
 
-      (testing "Database dump and restore"
-        (let [dump-file (str (fs/create-temp-file {:prefix "test-dump-" :suffix ".sql"}))
+      (testing "Database dump and restore via EDN seeds"
+        (let [dump-dir (str (fs/create-temp-dir {:prefix "test-seeds-"}))
               restore-db-path (str (fs/create-temp-file {:prefix "test-restored-" :suffix ".sqlite"}))]
           (try
-            ;; Dump active database containing promotions, revisions, and handles
-            (is (= dump-file (db/dump-db! temp-db dump-file)))
-            (is (fs/exists? dump-file))
-            (is (pos? (fs/size dump-file)))
-            (let [sql-dump (slurp dump-file)]
-              (is (str/includes? sql-dump "promotions"))
-              (is (str/includes? sql-dump "promotion_revisions"))
-              (is (str/includes? sql-dump "verified_handles"))
-              (is (str/includes? sql-dump "Trisha Mukherjee")))
+            ;; Dump active database containing promotions and handles to EDN seeds
+            (is (= dump-dir (db/dump-db! temp-db dump-dir)))
+            (let [handles-f (fs/file dump-dir "verified_handles.edn")
+                  promos-f (fs/file dump-dir "promotions.edn")]
+              (is (fs/exists? handles-f))
+              (is (fs/exists? promos-f))
+              (is (pos? (fs/size handles-f)))
+              (is (pos? (fs/size promos-f)))
+              (let [promos-edn (slurp promos-f)
+                    handles-edn (slurp handles-f)]
+                ;; Verify selective pruning: article_excerpt and image_path are omitted
+                (is (not (str/includes? promos-edn ":article-excerpt")))
+                (is (not (str/includes? promos-edn ":image-path")))
+                (is (str/includes? handles-edn "Trisha Mukherjee"))
+                (is (str/includes? promos-edn "AI Breakthrough Announced"))))
 
-            ;; Restore into fresh database
-            (is (true? (db/restore-db! restore-db-path dump-file)))
+            ;; Restore into fresh database from EDN seeds
+            (is (true? (db/restore-db! restore-db-path dump-dir)))
             (is (fs/exists? restore-db-path))
             (let [restored-promo (db/get-promotion restore-db-path 1)
                   restored-revs (db/list-revisions restore-db-path 1)
                   restored-handle (db/get-verified-handle restore-db-path "journalist" "Trisha Mukherjee")]
               (is (some? restored-promo))
-              (is (= 3 (count restored-revs)))
+              (is (pos? (count restored-revs)))
               (is (some? restored-handle))
               (is (= "@Trisha_M" (:twitter_handle restored-handle))))
 
             ;; Restore over existing database verifies backup creation
-            (is (true? (db/restore-db! restore-db-path dump-file)))
+            (is (true? (db/restore-db! restore-db-path dump-dir)))
             (is (fs/exists? (str restore-db-path ".bak")))
             (let [parent-dir (or (fs/parent restore-db-path) "data")
                   backups-dir (fs/path parent-dir "backups")
                   backup-files (when (fs/exists? backups-dir) (fs/list-dir backups-dir))]
               (is (seq backup-files) "Timestamped backup file must be created on restore over existing DB"))
             (finally
-              (fs/delete-if-exists dump-file)
+              (fs/delete-tree dump-dir)
               (fs/delete-if-exists restore-db-path)
               (fs/delete-if-exists (str restore-db-path ".bak"))
               (let [parent-dir (or (fs/parent restore-db-path) "data")
@@ -209,7 +215,9 @@
 (deftest test-atomic-restore-protection
   (let [temp-db (str (fs/create-temp-file {:prefix "test-atomic-restore-" :suffix ".sqlite"}))
         corrupt-sql (str (fs/create-temp-file {:prefix "test-corrupt-" :suffix ".sql"}))
-        empty-sql (str (fs/create-temp-file {:prefix "test-empty-" :suffix ".sql"}))]
+        empty-sql (str (fs/create-temp-file {:prefix "test-empty-" :suffix ".sql"}))
+        corrupt-edn-dir (str (fs/create-temp-dir {:prefix "test-corrupt-seeds-"}))
+        empty-edn-dir (str (fs/create-temp-dir {:prefix "test-empty-seeds-"}))]
     (try
       (db/init-db! temp-db)
       (let [promo-id (db/save-promotion! temp-db {:url "https://example.com/keep-safe"
@@ -217,15 +225,18 @@
                                                   :title "Keep Safe Article"
                                                   :content-json {:headline "Safe"}})]
         (is (pos? promo-id))
-        ;; Prepare corrupt SQL dump
+        ;; Prepare corrupt SQL dump and corrupt EDN seed
         (spit corrupt-sql "INSERT INTO non_existent_table VALUES (1, 'bad syntax';;;")
+        (spit (fs/file corrupt-edn-dir "promotions.edn") "{:unclosed :map")
 
-        ;; Attempting restore from empty SQL file must fail with exception
+        ;; Attempting restore from empty SQL file or empty seed directory must fail with exception
         (is (thrown? Exception (db/restore-db! temp-db empty-sql)))
-        (is (some? (db/get-promotion temp-db promo-id)) "Original record must remain intact after empty file restore failure")
+        (is (thrown? Exception (db/restore-db! temp-db empty-edn-dir)))
+        (is (some? (db/get-promotion temp-db promo-id)) "Original record must remain intact after empty restore failure")
 
-        ;; Attempting restore from corrupt SQL must fail with exception
+        ;; Attempting restore from corrupt SQL or corrupt EDN must fail with exception
         (is (thrown? Exception (db/restore-db! temp-db corrupt-sql)))
+        (is (thrown? Exception (db/restore-db! temp-db corrupt-edn-dir)))
         (is (fs/exists? temp-db) "Database file must still exist after failed restore")
         (is (= "Keep Safe Article" (:title (db/get-promotion temp-db promo-id)))
             "Original database contents must remain untouched after failed restore")
@@ -236,7 +247,9 @@
         (fs/delete-if-exists (str temp-db ".bak"))
         (fs/delete-if-exists (str temp-db ".restore.tmp"))
         (fs/delete-if-exists corrupt-sql)
-        (fs/delete-if-exists empty-sql)))))
+        (fs/delete-if-exists empty-sql)
+        (fs/delete-tree corrupt-edn-dir)
+        (fs/delete-tree empty-edn-dir)))))
 
 (deftest test-delete-promotion-cascades-and-unlinks-images
   (let [temp-db (str (fs/create-temp-file {:prefix "test-delete-" :suffix ".sqlite"}))

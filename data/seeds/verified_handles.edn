@@ -1,0 +1,26 @@
+[{:entity-type "journalist",
+  :linkedin-tag "Kabir Jhala",
+  :name "Kabir Jhala",
+  :publication "The Art Newspaper - International art news and events",
+  :twitter-handle "@KabirJhala",
+  :verified-by "user_confirmed"}
+ {:entity-type "journalist",
+  :linkedin-tag "Trisha Mukherjee",
+  :name "Trisha Mukherjee",
+  :publication "The Indian Express",
+  :twitter-handle "@TMukherjee21",
+  :verified-by "user_confirmed"}
+ {:domain "indianexpress.com",
+  :entity-type "publication",
+  :linkedin-tag "The Indian Express",
+  :name "The Indian Express",
+  :twitter-handle "@indianexpress",
+  :verified-by "user_confirmed"}
+ {:domain "theartnewspaper.com",
+  :entity-type "publication",
+  :linkedin-tag
+  "The Art Newspaper - International art news and events",
+  :name "The Art Newspaper - International art news and events",
+  :publication "",
+  :twitter-handle "@theartnewspaperinternationalartnewsandevents",
+  :verified-by "user_confirmed"}]

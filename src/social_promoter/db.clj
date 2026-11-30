@@ -2,6 +2,9 @@
   (:require [babashka.fs :as fs]
             [babashka.process :refer [sh]]
             [cheshire.core :as json]
+            [clojure.edn :as edn]
+            [clojure.java.io :as io]
+            [clojure.pprint :as pprint]
             [clojure.string :as str]))
 
 (defn sql-escape
@@ -467,41 +470,140 @@ SELECT last_insert_rowid() AS id;
       (create-revision! db-path id "visual" (:content_json promo) image-prompt image-path))))
 
 (defn dump-db!
-  "Dumps the SQLite database schema and records to a text SQL file."
-  ([db-path] (dump-db! db-path "data/backup.sql"))
-  ([db-path target-sql-path]
+  "Dumps selective application data (verified handles and promotions) to human-readable,
+   Git-friendly EDN files in target-dir. Excludes transient scraped excerpts and duplicate draft revisions."
+  ([db-path] (dump-db! db-path "data/seeds"))
+  ([db-path target-dir]
    (when-not (fs/exists? (str db-path))
      (throw (ex-info (str "Database file does not exist: " db-path) {:db-path db-path})))
-   (let [res (sh "sqlite3" (str db-path) ".dump")]
-     (when-not (zero? (:exit res))
-       (throw (ex-info (str "Failed to dump SQLite DB: " (:err res)) {:exit (:exit res)})))
-     (fs/create-dirs (fs/parent (fs/file target-sql-path)))
-     (spit (fs/file target-sql-path) (:out res))
-     target-sql-path)))
+   (let [dir (fs/file (or target-dir "data/seeds"))
+         handles-file (fs/file dir "verified_handles.edn")
+         promos-file (fs/file dir "promotions.edn")]
+     (fs/create-dirs dir)
+     ;; 1. Dump verified_handles
+     (let [handle-rows (exec-raw! db-path "SELECT entity_type, name, domain, publication, twitter_handle, linkedin_tag, verified_by FROM verified_handles ORDER BY entity_type ASC, publication ASC, name ASC;")
+           pruned-handles (mapv (fn [row]
+                                  (into (sorted-map)
+                                        (remove (comp nil? val)
+                                                {:entity-type (:entity_type row)
+                                                 :name (:name row)
+                                                 :domain (:domain row)
+                                                 :publication (:publication row)
+                                                 :twitter-handle (:twitter_handle row)
+                                                 :linkedin-tag (:linkedin_tag row)
+                                                 :verified-by (:verified_by row)})))
+                                (or handle-rows []))]
+       (with-open [w (io/writer handles-file)]
+         (binding [*print-length* nil *print-level* nil]
+           (pprint/pprint pruned-handles w))))
+     ;; 2. Dump promotions (pruned: omit article_excerpt, image_path, parse content_json)
+     (let [promo-rows (exec-raw! db-path "SELECT url, canonical_url, title, source_name, source_handle, source_linkedin, author_name, author_handle, author_linkedin, content_json, image_prompt, created_at, active_revision_num FROM promotions ORDER BY id ASC;")
+           pruned-promos (mapv (fn [row]
+                                 (let [content (try
+                                                 (if-let [cj (:content_json row)]
+                                                   (json/parse-string cj true)
+                                                   {})
+                                                 (catch Exception _ {}))]
+                                   (into (sorted-map)
+                                         (remove (comp nil? val)
+                                                 {:canonical-url (:canonical_url row)
+                                                  :url (:url row)
+                                                  :title (:title row)
+                                                  :source (into (sorted-map)
+                                                                (remove (comp nil? val)
+                                                                        {:name (:source_name row)
+                                                                         :handle (:source_handle row)
+                                                                         :linkedin (:source_linkedin row)}))
+                                                  :author (into (sorted-map)
+                                                                (remove (comp nil? val)
+                                                                        {:name (:author_name row)
+                                                                         :handle (:author_handle row)
+                                                                         :linkedin (:author_linkedin row)}))
+                                                  :created-at (:created_at row)
+                                                  :image-prompt (:image_prompt row)
+                                                  :content content}))))
+                               (or promo-rows []))]
+       (with-open [w (io/writer promos-file)]
+         (binding [*print-length* nil *print-level* nil]
+           (pprint/pprint pruned-promos w))))
+     (str dir))))
+
+(defn- restore-from-edn-data!
+  [tmp-db source-path]
+  (let [source-f (fs/file source-path)
+        is-dir (fs/directory? source-f)
+        handles-file (if is-dir
+                       (fs/file source-f "verified_handles.edn")
+                       (when (str/ends-with? (str source-path) "verified_handles.edn") source-f))
+        promos-file (if is-dir
+                      (fs/file source-f "promotions.edn")
+                      (when (or (str/ends-with? (str source-path) "promotions.edn")
+                                (and (not is-dir) (str/ends-with? (str source-path) ".edn")))
+                        source-f))]
+    (init-db! tmp-db)
+    ;; Restore handles
+    (when (and handles-file (fs/exists? handles-file) (pos? (fs/size handles-file)))
+      (let [handles (edn/read-string (slurp handles-file))]
+        (when (seq handles)
+          (doseq [h handles]
+            (save-verified-handle! tmp-db h)))))
+    ;; Restore promotions
+    (when (and promos-file (fs/exists? promos-file) (pos? (fs/size promos-file)))
+      (let [promos (edn/read-string (slurp promos-file))]
+        (when (seq promos)
+          (doseq [p promos]
+            (let [new-id (save-promotion! tmp-db
+                           {:url (:url p)
+                            :canonical-url (:canonical-url p)
+                            :title (:title p)
+                            :source-name (get-in p [:source :name])
+                            :source-handle (get-in p [:source :handle])
+                            :source-linkedin (get-in p [:source :linkedin])
+                            :author-name (get-in p [:author :name])
+                            :author-handle (get-in p [:author :handle])
+                            :author-linkedin (get-in p [:author :linkedin])
+                            :image-prompt (:image-prompt p)
+                            :content-json (:content p)})]
+              (when (and new-id (:created-at p))
+                (exec-raw! tmp-db (str "UPDATE promotions SET created_at = "
+                                       (sql-escape (:created-at p))
+                                       " WHERE id = " (int new-id) ";"))))))))))
 
 (defn restore-db!
-  "Restores a SQLite database from a text SQL dump file atomically with integrity verification."
-  ([db-path] (restore-db! db-path "data/backup.sql"))
-  ([db-path source-sql-path]
-   (when-not (and (fs/exists? (str source-sql-path))
-                  (pos? (fs/size (str source-sql-path))))
-     (throw (ex-info (str "Backup SQL file is missing or empty: " source-sql-path)
-                     {:source source-sql-path})))
-   (let [tmp-db (str db-path ".restore.tmp")]
-     (fs/delete-if-exists tmp-db)
-     (when-let [p (fs/parent tmp-db)]
-       (fs/create-dirs p))
-     (try
-       (let [sql (slurp (fs/file source-sql-path))
-             res (sh {:in sql} "sqlite3" tmp-db)]
-         (when-not (zero? (:exit res))
-           (throw (ex-info (str "Failed to restore SQLite DB: " (:err res))
-                           {:exit (:exit res) :source source-sql-path})))
+  "Restores a SQLite database atomically from an EDN seed directory (or legacy SQL dump) with integrity verification."
+  ([db-path] (restore-db! db-path "data/seeds"))
+  ([db-path source-path]
+   (when-not (and source-path (fs/exists? (str source-path)))
+     (throw (ex-info (str "Backup/seed path does not exist: " source-path)
+                     {:source source-path})))
+   (let [source-f (fs/file source-path)
+         is-dir (fs/directory? source-f)
+         is-sql (and (not is-dir) (str/ends-with? (str source-path) ".sql"))
+         handles-file (when is-dir (fs/file source-f "verified_handles.edn"))
+         promos-file (when is-dir (fs/file source-f "promotions.edn"))]
+     (when (and (not is-dir) (zero? (fs/size source-f)))
+       (throw (ex-info (str "Backup file is empty: " source-path) {:source source-path})))
+     (when (and is-dir
+                (not (and handles-file (fs/exists? handles-file) (pos? (fs/size handles-file))))
+                (not (and promos-file (fs/exists? promos-file) (pos? (fs/size promos-file)))))
+       (throw (ex-info (str "No seed files found in directory: " source-path) {:source source-path})))
+     (let [tmp-db (str db-path ".restore.tmp")]
+       (fs/delete-if-exists tmp-db)
+       (when-let [p (fs/parent tmp-db)]
+         (fs/create-dirs p))
+       (try
+         (if is-sql
+           (let [sql (slurp source-f)
+                 res (sh {:in sql} "sqlite3" tmp-db)]
+             (when-not (zero? (:exit res))
+               (throw (ex-info (str "Failed to restore SQLite DB: " (:err res))
+                               {:exit (:exit res) :source source-path}))))
+           (restore-from-edn-data! tmp-db source-path))
          (let [integrity-res (exec-raw! tmp-db "PRAGMA integrity_check;")
                status (get (first integrity-res) :integrity_check)]
            (when-not (= "ok" status)
              (throw (ex-info (str "Database integrity check failed: " status)
-                             {:integrity_check integrity-res :source source-sql-path}))))
+                             {:integrity_check integrity-res :source source-path}))))
          (when (fs/exists? (str db-path))
            (let [parent-dir (or (fs/parent db-path) "data")
                  backups-dir (fs/path parent-dir "backups")
@@ -513,21 +615,21 @@ SELECT last_insert_rowid() AS id;
              (fs/copy (str db-path) (str db-path ".bak") {:replace-existing true})))
          (fs/move tmp-db (str db-path) {:replace-existing true})
          (init-db! db-path)
-         true)
-       (catch Exception e
-         (fs/delete-if-exists tmp-db)
-         (throw e))))))
+         true
+         (catch Exception e
+           (fs/delete-if-exists tmp-db)
+           (throw e)))))))
 
 (defn dump-cli!
   [& args]
-  (let [target (or (first args) "data/backup.sql")]
-    (println "Exporting SQLite database to" target "...")
+  (let [target (or (first args) "data/seeds")]
+    (println "Exporting selective EDN seeds to" target "...")
     (dump-db! "data/social_promoter.sqlite" target)
-    (println "✓ Database successfully dumped to" target "(ready to be committed to Git).")))
+    (println "✓ Selective EDN seeds successfully dumped to" target "(ready to be committed to Git).")))
 
 (defn restore-cli!
   [& args]
-  (let [source (or (first args) "data/backup.sql")]
+  (let [source (or (first args) "data/seeds")]
     (println "Restoring SQLite database from" source "...")
     (restore-db! "data/social_promoter.sqlite" source)
     (println "✓ Database successfully restored from" source ".")))
