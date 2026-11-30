@@ -130,3 +130,26 @@ function copyTwitterThread(btn) {
     fallbackCopy(fullThread);
   }
 }
+
+function toggleSettingsPopover(e) {
+  if (e) e.stopPropagation();
+  const popover = document.getElementById('settings-popover');
+  if (!popover) return;
+  popover.classList.toggle('open');
+}
+
+document.addEventListener('click', function(e) {
+  const popover = document.getElementById('settings-popover');
+  const toggleBtn = document.getElementById('settings-toggle-btn');
+  if (!popover || !popover.classList.contains('open')) return;
+  if (!popover.contains(e.target) && (!toggleBtn || !toggleBtn.contains(e.target))) {
+    popover.classList.remove('open');
+  }
+});
+
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') {
+    const popover = document.getElementById('settings-popover');
+    if (popover) popover.classList.remove('open');
+  }
+});

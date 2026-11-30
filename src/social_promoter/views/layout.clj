@@ -199,16 +199,34 @@
        [:div.navbar-tools
         [:div.api-key-badge
          (if api-key-configured?
-           [:span.status-pill.status-green "● Gemini API Key: Active (pass/env)"]
-           [:span.status-pill.status-amber "○ Gemini API Key: Not Detected (pass GEMINI_API_KEY)"])]
-        [:div.key-override-box
-         [:input#api-key-input.input-sm
-          {:type "password"
-           :name "api-key"
-           :placeholder "Optional override API key..."}]
-         [:button.btn.btn-sm
-          {:onclick "document.getElementById('api-key-input').type = document.getElementById('api-key-input').type === 'password' ? 'text' : 'password'"}
-          "👁"]]]]
+           [:span.status-pill.status-green {:title "Gemini API discovered via pass or GEMINI_API_KEY"} "● Gemini API: Ready"]
+           [:span.status-pill.status-amber {:title "Gemini API key not found in pass or GEMINI_API_KEY"} "○ Gemini API: Unset"])]
+        [:div.settings-trigger-wrapper {:style "position: relative;"}
+         [:button#settings-toggle-btn.btn.btn-xs.btn-secondary
+          {:type "button"
+           :onclick "toggleSettingsPopover(event)"
+           :title "Configure API key & view models"}
+          "⚙ Settings"]
+         [:div#settings-popover.settings-popover
+          [:div.popover-header
+           [:h4 "Settings & Models"]
+           [:button.popover-close {:type "button" :onclick "toggleSettingsPopover(event)"} "×"]]
+          [:div.popover-body
+           [:div.form-group
+            [:label "Gemini API Key Override"]
+            [:div.key-override-box
+             [:input#api-key-input.input-sm
+              {:type "password"
+               :name "api-key"
+               :placeholder "Paste Gemini key..."}]
+             [:button.btn.btn-xs.btn-secondary
+              {:type "button"
+               :onclick "document.getElementById('api-key-input').type = document.getElementById('api-key-input').type === 'password' ? 'text' : 'password'"}
+              "👁"]]]
+           [:div.models-summary
+            [:div.model-row [:span.model-label "Content Generation: "] [:code "gemini-flash-latest"]]
+            [:div.model-row [:span.model-label "Handles Lookup: "] [:code "gemini-flash-lite-latest"]]
+            [:div.model-row [:span.model-label "Editorial Visual: "] [:code "imagen-3.0-generate-002"]]]]]]]]
 
       ;; Main Workspace / Tabs Area
       (generator-workspace-component {:initial-form initial-form
