@@ -470,21 +470,43 @@ SELECT last_insert_rowid() AS id;
      target-sql-path)))
 
 (defn restore-db!
-  "Restores a SQLite database from a text SQL dump file."
+  "Restores a SQLite database from a text SQL dump file atomically with integrity verification."
   ([db-path] (restore-db! db-path "data/backup.sql"))
   ([db-path source-sql-path]
-   (when-not (fs/exists? (str source-sql-path))
-     (throw (ex-info (str "Backup SQL file does not exist: " source-sql-path) {:source source-sql-path})))
-   ;; Safety copy of existing DB if present
-   (when (fs/exists? (str db-path))
-     (fs/copy (str db-path) (str db-path ".bak") {:replace-existing true}))
-   (fs/delete-if-exists (str db-path))
-   (let [sql (slurp (fs/file source-sql-path))
-         res (sh {:in sql} "sqlite3" (str db-path))]
-     (when-not (zero? (:exit res))
-       (throw (ex-info (str "Failed to restore SQLite DB: " (:err res)) {:exit (:exit res)})))
-     (init-db! db-path)
-     true)))
+   (when-not (and (fs/exists? (str source-sql-path))
+                  (pos? (fs/size (str source-sql-path))))
+     (throw (ex-info (str "Backup SQL file is missing or empty: " source-sql-path)
+                     {:source source-sql-path})))
+   (let [tmp-db (str db-path ".restore.tmp")]
+     (fs/delete-if-exists tmp-db)
+     (when-let [p (fs/parent tmp-db)]
+       (fs/create-dirs p))
+     (try
+       (let [sql (slurp (fs/file source-sql-path))
+             res (sh {:in sql} "sqlite3" tmp-db)]
+         (when-not (zero? (:exit res))
+           (throw (ex-info (str "Failed to restore SQLite DB: " (:err res))
+                           {:exit (:exit res) :source source-sql-path})))
+         (let [integrity-res (exec-raw! tmp-db "PRAGMA integrity_check;")
+               status (get (first integrity-res) :integrity_check)]
+           (when-not (= "ok" status)
+             (throw (ex-info (str "Database integrity check failed: " status)
+                             {:integrity_check integrity-res :source source-sql-path}))))
+         (when (fs/exists? (str db-path))
+           (let [parent-dir (or (fs/parent db-path) "data")
+                 backups-dir (fs/path parent-dir "backups")
+                 base-name (fs/file-name (fs/strip-ext db-path))
+                 ts (str (System/currentTimeMillis))
+                 ts-backup (str (fs/path backups-dir (str base-name "_" ts ".sqlite")))]
+             (fs/create-dirs backups-dir)
+             (fs/copy (str db-path) ts-backup {:replace-existing true})
+             (fs/copy (str db-path) (str db-path ".bak") {:replace-existing true})))
+         (fs/move tmp-db (str db-path) {:replace-existing true})
+         (init-db! db-path)
+         true)
+       (catch Exception e
+         (fs/delete-if-exists tmp-db)
+         (throw e))))))
 
 (defn dump-cli!
   [& args]

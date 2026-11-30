@@ -179,10 +179,22 @@
               (is (= 3 (count restored-revs)))
               (is (some? restored-handle))
               (is (= "@Trisha_M" (:twitter_handle restored-handle))))
+
+            ;; Restore over existing database verifies backup creation
+            (is (true? (db/restore-db! restore-db-path dump-file)))
+            (is (fs/exists? (str restore-db-path ".bak")))
+            (let [parent-dir (or (fs/parent restore-db-path) "data")
+                  backups-dir (fs/path parent-dir "backups")
+                  backup-files (when (fs/exists? backups-dir) (fs/list-dir backups-dir))]
+              (is (seq backup-files) "Timestamped backup file must be created on restore over existing DB"))
             (finally
               (fs/delete-if-exists dump-file)
               (fs/delete-if-exists restore-db-path)
-              (fs/delete-if-exists (str restore-db-path ".bak"))))))
+              (fs/delete-if-exists (str restore-db-path ".bak"))
+              (let [parent-dir (or (fs/parent restore-db-path) "data")
+                    backups-dir (fs/path parent-dir "backups")]
+                (when (fs/exists? backups-dir)
+                  (fs/delete-tree backups-dir)))))))
 
       (testing "Delete promotion"
         (let [items (db/list-promotions temp-db)
@@ -193,3 +205,36 @@
 
       (finally
         (fs/delete-if-exists temp-db)))))
+
+(deftest test-atomic-restore-protection
+  (let [temp-db (str (fs/create-temp-file {:prefix "test-atomic-restore-" :suffix ".sqlite"}))
+        corrupt-sql (str (fs/create-temp-file {:prefix "test-corrupt-" :suffix ".sql"}))
+        empty-sql (str (fs/create-temp-file {:prefix "test-empty-" :suffix ".sql"}))]
+    (try
+      (db/init-db! temp-db)
+      (let [promo-id (db/save-promotion! temp-db {:url "https://example.com/keep-safe"
+                                                  :canonical-url "https://example.com/keep-safe"
+                                                  :title "Keep Safe Article"
+                                                  :content-json {:headline "Safe"}})]
+        (is (pos? promo-id))
+        ;; Prepare corrupt SQL dump
+        (spit corrupt-sql "INSERT INTO non_existent_table VALUES (1, 'bad syntax';;;")
+
+        ;; Attempting restore from empty SQL file must fail with exception
+        (is (thrown? Exception (db/restore-db! temp-db empty-sql)))
+        (is (some? (db/get-promotion temp-db promo-id)) "Original record must remain intact after empty file restore failure")
+
+        ;; Attempting restore from corrupt SQL must fail with exception
+        (is (thrown? Exception (db/restore-db! temp-db corrupt-sql)))
+        (is (fs/exists? temp-db) "Database file must still exist after failed restore")
+        (is (= "Keep Safe Article" (:title (db/get-promotion temp-db promo-id)))
+            "Original database contents must remain untouched after failed restore")
+        (is (not (fs/exists? (str temp-db ".restore.tmp")))
+            "Temporary restore database must be cleaned up on failure"))
+      (finally
+        (fs/delete-if-exists temp-db)
+        (fs/delete-if-exists (str temp-db ".bak"))
+        (fs/delete-if-exists (str temp-db ".restore.tmp"))
+        (fs/delete-if-exists corrupt-sql)
+        (fs/delete-if-exists empty-sql)))))
+
