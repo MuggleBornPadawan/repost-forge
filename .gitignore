@@ -6,7 +6,7 @@ data/images/*
 
 # Babashka / Clojure / LSP caches
 .cpcache/
-.clj-kondo/.cache/
+.clj-kondo/
 .lsp/
 .calva/
 

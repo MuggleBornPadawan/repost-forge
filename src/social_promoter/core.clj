@@ -481,11 +481,13 @@
       (response (h/html (views/history-list-component (db/list-promotions default-db-path))))
 
       ;; Static CSS / JS
-      (and (= method :get) (= uri "/css/app.css"))
-      (handle-static "resources/public/css/app.css" "text/css")
+      (and (= method :get) (re-find #"^/css/([a-zA-Z0-9_\-]+\.css)$" uri))
+      (let [[_ filename] (re-find #"^/css/([a-zA-Z0-9_\-]+\.css)$" uri)]
+        (handle-static (str "resources/public/css/" filename) "text/css"))
 
-      (and (= method :get) (= uri "/js/app.js"))
-      (handle-static "resources/public/js/app.js" "application/javascript")
+      (and (= method :get) (re-find #"^/js/([a-zA-Z0-9_\-]+\.js)$" uri))
+      (let [[_ filename] (re-find #"^/js/([a-zA-Z0-9_\-]+\.js)$" uri)]
+        (handle-static (str "resources/public/js/" filename) "application/javascript"))
 
       ;; Generated Images
       (and (= method :get) (str/starts-with? uri "/images/"))

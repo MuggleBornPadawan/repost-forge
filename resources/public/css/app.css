@@ -1,3 +1,7 @@
+@import "base.css";
+@import "forms.css";
+@import "previews.css";
+
 /* RepostForge Main Stylesheet Aggregator */
 :root {
   --bg-primary: #0f172a;
@@ -16,7 +20,3 @@
   --twitter-black: #000000;
   --whatsapp-green: #25d366;
 }
-
-@import "base.css";
-@import "forms.css";
-@import "previews.css";

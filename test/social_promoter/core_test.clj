@@ -189,6 +189,12 @@
       (is (= 200 (:status resp)))
       (is (str/includes? (:body resp) "--bg-primary"))))
 
+  (testing "GET static CSS returns 200 for modular stylesheets"
+    (doseq [css ["base.css" "forms.css" "previews.css"]]
+      (let [resp (core/app {:request-method :get :uri (str "/css/" css)})]
+        (is (= 200 (:status resp)) (str "Expected 200 for " css))
+        (is (= "text/css" (get-in resp [:headers "Content-Type"]))))))
+
   (testing "GET static JS returns 200"
     (let [resp (core/app {:request-method :get :uri "/js/app.js"})]
       (is (= 200 (:status resp)))

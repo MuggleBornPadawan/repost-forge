@@ -192,18 +192,19 @@
 
 (defn page-layout
   [{:keys [api-key-configured? history-count initial-form initial-results journalist-count publication-count]}]
-  (h/html
-   [:html {:lang "en"}
-    [:head
-     [:meta {:charset "UTF-8"}]
-     [:meta {:name "viewport" :content "width=device-width, initial-scale=1.0"}]
-     [:title "News Repost Promoter | LinkedIn, Twitter & WhatsApp"]
-     [:script {:src "https://unpkg.com/htmx.org@1.9.12"}]
-     [:link {:rel "stylesheet" :href "/css/app.css"}]]
-    [:body
-     [:div.app-shell
-      ;; Top Navbar
-      [:header.navbar
+  (str "<!DOCTYPE html>\n"
+       (h/html
+        [:html {:lang "en"}
+         [:head
+          [:meta {:charset "UTF-8"}]
+          [:meta {:name "viewport" :content "width=device-width, initial-scale=1.0"}]
+          [:title "News Repost Promoter | LinkedIn, Twitter & WhatsApp"]
+          [:script {:src "https://unpkg.com/htmx.org@1.9.12"}]
+          [:link {:rel "stylesheet" :href "/css/app.css"}]]
+         [:body
+          [:div.app-shell
+           ;; Top Navbar
+           [:header.navbar
        [:div.navbar-brand
         [:span.logo-icon "🚀"]
         [:div
@@ -252,4 +253,4 @@
       [:div#toast.toast "Copied to clipboard!"]]
 
      ;; Client-side scripts
-     [:script {:src "/js/app.js"}]]]))
+     [:script {:src "/js/app.js"}]]])))
