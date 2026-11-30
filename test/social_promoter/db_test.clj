@@ -238,3 +238,44 @@
         (fs/delete-if-exists corrupt-sql)
         (fs/delete-if-exists empty-sql)))))
 
+(deftest test-delete-promotion-cascades-and-unlinks-images
+  (let [temp-db (str (fs/create-temp-file {:prefix "test-delete-" :suffix ".sqlite"}))
+        img-file-1 (str (fs/create-temp-file {:prefix "test-img1-" :suffix ".jpg"}))
+        img-file-2 (str (fs/create-temp-file {:prefix "test-img2-" :suffix ".jpg"}))]
+    (try
+      (db/init-db! temp-db)
+      (spit img-file-1 "fake image data 1")
+      (spit img-file-2 "fake image data 2")
+      (is (fs/exists? img-file-1))
+      (is (fs/exists? img-file-2))
+
+      (let [promo-id (db/save-promotion! temp-db {:url "https://example.com/delete-target"
+                                                  :canonical-url "https://example.com/delete-target"
+                                                  :title "Target to delete"
+                                                  :content-json {:text "hello"}
+                                                  :image-path img-file-1})]
+        (is (pos? promo-id))
+        ;; Add a revision with the second image
+        (db/update-promotion-image! temp-db promo-id "Updated prompt" img-file-2)
+        (is (= 2 (count (db/list-revisions temp-db promo-id))))
+
+        ;; Delete promotion
+        (is (true? (db/delete-promotion! temp-db promo-id)))
+
+        ;; Promotion must be deleted
+        (is (nil? (db/get-promotion temp-db promo-id)))
+
+        ;; All revisions must be cascade deleted (0 orphaned revisions)
+        (let [revs (db/exec-raw! temp-db (str "SELECT * FROM promotion_revisions WHERE promotion_id = " promo-id ";"))]
+          (is (empty? revs) "Promotion revisions must be cascade-deleted"))
+
+        ;; Disk image files must be unlinked
+        (is (not (fs/exists? img-file-1)) "Primary image file must be deleted from disk")
+        (is (not (fs/exists? img-file-2)) "Revision image file must be deleted from disk"))
+      (finally
+        (fs/delete-if-exists temp-db)
+        (fs/delete-if-exists (str temp-db ".bak"))
+        (fs/delete-if-exists img-file-1)
+        (fs/delete-if-exists img-file-2)))))
+
+

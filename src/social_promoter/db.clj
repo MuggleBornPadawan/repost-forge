@@ -12,9 +12,11 @@
     (str "'" (str/replace (str val) "'" "''") "'")))
 
 (defn exec-raw!
-  "Executes SQL on the given sqlite database path and returns parsed JSON result (if any)."
+  "Executes SQL on the given sqlite database path and returns parsed JSON result (if any).
+   Enforces foreign keys and busy timeout for SQLite sessions."
   [db-path sql]
-  (let [res (sh {:in sql} "sqlite3" "-json" (str db-path))]
+  (let [session-sql (str "PRAGMA foreign_keys = ON;\n" sql)
+        res (sh {:in session-sql} "sqlite3" "-cmd" ".timeout 5000" "-json" (str db-path))]
     (when-not (zero? (:exit res))
       (throw (ex-info (str "SQLite error: " (:err res)) {:sql sql :exit (:exit res)})))
     (let [out (str/trim (or (:out res) ""))]
@@ -434,12 +436,37 @@ SELECT last_insert_rowid() AS id;
          rows (exec-raw! db-path sql)]
      (or rows []))))
 
+(defn- unlink-image-path!
+  "Deletes an image file from disk if it exists, checking absolute, relative, and static asset directory locations."
+  [db-path path-str]
+  (when (and path-str (not (str/blank? (str path-str))))
+    (let [p (str path-str)
+          filename (fs/file-name p)
+          candidates [(fs/file p)
+                      (fs/file (str/replace-first p #"^/" ""))
+                      (fs/file "data/images" filename)
+                      (when-let [parent (fs/parent db-path)]
+                        (fs/file parent "images" filename))]]
+      (doseq [c candidates
+              :when (and c (fs/exists? c))]
+        (fs/delete-if-exists c)))))
+
 (defn delete-promotion!
-  "Deletes a promotion by ID."
+  "Deletes a promotion by ID, unlinks associated disk image files, and cascades to revisions."
   [db-path id]
-  (let [sql (str "DELETE FROM promotions WHERE id = " (int id) ";")]
-    (exec-raw! db-path sql)
-    true))
+  (let [pid (int id)
+        promo-rows (exec-raw! db-path (str "SELECT image_path FROM promotions WHERE id = " pid ";"))
+        rev-rows (exec-raw! db-path (str "SELECT image_path FROM promotion_revisions WHERE promotion_id = " pid ";"))
+        all-paths (->> (concat promo-rows rev-rows)
+                       (map :image_path)
+                       (remove str/blank?)
+                       distinct)]
+    (doseq [img-path all-paths]
+      (unlink-image-path! db-path img-path))
+    (let [sql (str "DELETE FROM promotion_revisions WHERE promotion_id = " pid ";\n"
+                   "DELETE FROM promotions WHERE id = " pid ";")]
+      (exec-raw! db-path sql)
+      true)))
 
 (defn update-promotion-content-json!
   "Appends a new revision snapshot for an updated content map."
