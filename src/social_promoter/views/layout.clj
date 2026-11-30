@@ -49,8 +49,15 @@
    [:div.directory-wrapper
     [:div.card.directory-table-card
      [:div.card-header
-      [:h3.card-title "Campaign History"]
-      [:p.card-subtext "All generated promotions stored in your local SQLite database. Click any campaign to restore it in the Generator."]]
+      [:div.title-row
+       [:div
+        [:h3.card-title "Campaign History"]
+        [:p.card-subtext "All generated promotions stored in your local SQLite database. Click any campaign to restore it in the Generator."]]
+       [:div.table-search-box
+        [:input.form-input.input-sm.search-input
+         {:type "search"
+          :placeholder "Search campaigns..."
+          :onkeyup "filterTableRows('history-table-body', this.value)"}]]]]
      [:div.table-responsive
       [:table.data-table
        [:thead
@@ -108,8 +115,15 @@
 
     [:div.card.directory-table-card
      [:div.card-header
-      [:h3.card-title (if (= entity-type "journalist") "Journalists Directory" "Publications Directory")]
-      [:p.card-subtext "Edit or verify social handles. These take precedence during article ingestion."]]
+      [:div.title-row
+       [:div
+        [:h3.card-title (if (= entity-type "journalist") "Journalists Directory" "Publications Directory")]
+        [:p.card-subtext "Edit or verify social handles. These take precedence during article ingestion."]]
+       [:div.table-search-box
+        [:input.form-input.input-sm.search-input
+         {:type "search"
+          :placeholder (if (= entity-type "journalist") "Search journalists..." "Search publications...")
+          :onkeyup "filterTableRows('directory-table-body', this.value)"}]]]]
      [:div.table-responsive
       [:table.data-table
        [:thead

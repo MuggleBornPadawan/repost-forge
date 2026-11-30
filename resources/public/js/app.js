@@ -153,3 +153,20 @@ document.addEventListener('keydown', function(e) {
     if (popover) popover.classList.remove('open');
   }
 });
+
+function filterTableRows(tbodyId, query) {
+  const tbody = document.getElementById(tbodyId);
+  if (!tbody) return;
+  const q = (query || '').toLowerCase().trim();
+  const rows = tbody.querySelectorAll('tr');
+  rows.forEach(row => {
+    // If it's the empty message row, skip
+    if (row.querySelector('td[colspan]')) return;
+    const text = (row.innerText || row.textContent || '').toLowerCase();
+    if (!q || text.includes(q)) {
+      row.style.display = '';
+    } else {
+      row.style.display = 'none';
+    }
+  });
+}

@@ -213,3 +213,16 @@
       (is (str/includes? html-loaded "Jane Doe"))
       (is (str/includes? html-loaded "metadata-editor-drawer"))
       (is (str/includes? html-loaded "input-title")))))
+
+(deftest test-table-search-inputs
+  (testing "History view includes client-side search input"
+    (let [html (h/html (views/history-view {:items []}))]
+      (is (str/includes? html "table-search-box"))
+      (is (str/includes? html "filterTableRows"))
+      (is (str/includes? html "history-table-body"))))
+
+  (testing "Directory view includes client-side search input"
+    (let [html (h/html (views/directory-view {:entity-type "journalist" :items []}))]
+      (is (str/includes? html "table-search-box"))
+      (is (str/includes? html "filterTableRows"))
+      (is (str/includes? html "directory-table-body")))))

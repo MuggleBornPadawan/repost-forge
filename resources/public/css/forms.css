@@ -269,6 +269,28 @@
   overflow-x: auto;
 }
 
+/* Table Search Box */
+.table-search-box {
+  min-width: 240px;
+}
+
+.search-input {
+  width: 100%;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-main);
+  padding: 0.4rem 0.75rem;
+  font-size: 0.8rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.search-input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+  outline: none;
+}
+
 /* History Tab & Thumbnails */
 .history-thumb {
   width: 44px;
