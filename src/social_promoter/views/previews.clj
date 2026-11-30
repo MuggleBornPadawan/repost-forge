@@ -1,6 +1,5 @@
 (ns social-promoter.views.previews
-  (:require [clojure.string :as str]
-            [social-promoter.views.common :as common]))
+  (:require [social-promoter.views.common :as common]))
 
 (defn visual-section-component
   [rec]

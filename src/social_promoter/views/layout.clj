@@ -1,6 +1,5 @@
 (ns social-promoter.views.layout
   (:require [hiccup.core :as h]
-            [social-promoter.views.common :as common]
             [social-promoter.views.components :as components]
             [social-promoter.views.previews :as previews]))
 
